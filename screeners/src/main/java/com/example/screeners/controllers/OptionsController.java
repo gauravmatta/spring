@@ -1,0 +1,79 @@
+package com.example.screeners.controllers;
+
+import java.io.IOException;
+import java.util.List;
+import java.util.stream.IntStream;
+
+import com.example.screeners.dtos.OptionChain;
+import com.example.screeners.service.IndexQuoteService;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+
+/**
+ * Serves live index data for the React UI. Spot price comes from Yahoo Finance.
+ * Yahoo has no option chains for Indian indices, so strikes are derived from the
+ * spot price and option premiums (LTP) are not available yet.
+ */
+@RestController
+@RequestMapping("/api/options")
+public class OptionsController {
+
+	private static final int STRIKES_EACH_SIDE = 5;
+
+	public record Strike(int strike, boolean atm) {
+	}
+
+	public record IndexOptions(String index, String symbol, double spot, double change,
+			double changePercent, double dayHigh, double dayLow, int atmStrike, List<Strike> strikes) {
+	}
+
+	private final IndexQuoteService quotes;
+
+	public OptionsController(IndexQuoteService quotes) {
+		this.quotes = quotes;
+	}
+
+	@GetMapping("/{index}")
+	public IndexOptions options(@PathVariable String index) {
+		String key = index.toLowerCase();
+		IndexQuoteService.Index meta = IndexQuoteService.INDICES.get(key);
+		if (meta == null) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown index: " + index);
+		}
+
+		IndexQuoteService.Quote q;
+		try {
+			q = quotes.getQuote(meta.yahooSymbol());
+		}
+		catch (IOException | RuntimeException e) {
+			throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+					"Could not fetch " + meta.yahooSymbol() + " from Yahoo Finance: " + e.getMessage(), e);
+		}
+
+		int step = meta.strikeStep();
+		int atm = (int) (Math.round(q.price() / step) * step);
+		List<Strike> strikes = IntStream.rangeClosed(-STRIKES_EACH_SIDE, STRIKES_EACH_SIDE)
+				.mapToObj(i -> new Strike(atm + i * step, i == 0))
+				.toList();
+
+		return new IndexOptions(key, q.symbol(), q.price(), q.change(), q.changePercent(),
+				q.dayHigh(), q.dayLow(), atm, strikes);
+	}
+
+	/** All Nifty option listings for one expiry (nearest expiry when none is given). */
+	@GetMapping("/nifty/chain")
+	public OptionChain niftyChain(@RequestParam(required = false) String expiry) {
+		try {
+			return quotes.getNiftyOptionChain(expiry);
+		}
+		catch (IOException | RuntimeException e) {
+			throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+					"Could not fetch Nifty option chain from NSE: " + e.getMessage(), e);
+		}
+	}
+}

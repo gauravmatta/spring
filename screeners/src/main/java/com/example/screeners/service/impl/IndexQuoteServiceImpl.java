@@ -1,0 +1,244 @@
+package com.example.screeners.service.impl;
+
+import java.io.IOException;
+import java.net.CookieManager;
+import java.net.CookiePolicy;
+import java.net.http.HttpClient;
+import java.time.Duration;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+import com.example.screeners.dtos.OptionChain;
+import com.example.screeners.dtos.OptionLeg;
+import com.example.screeners.dtos.OptionStrike;
+import com.example.screeners.service.IndexQuoteService;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+
+/**
+ * Index quotes come from Yahoo Finance's public chart endpoint. Option chains come from
+ * NSE's website API, because Yahoo has no option data for Indian indices.
+ *
+ * The YahooFinanceAPI Java library was not used: it calls /v7/finance/quote, which
+ * Yahoo now rejects with HTTP 401. The /v8/finance/chart endpoint still works unauthenticated.
+ *
+ * NSE's API is unofficial and only answers requests that carry the cookies NSE sets when
+ * its option-chain page is visited, so the client keeps a cookie store and "warms up" first.
+ */
+@Service
+public class IndexQuoteServiceImpl implements IndexQuoteService {
+
+	private static final Duration QUOTE_TTL = Duration.ofSeconds(5);
+	private static final Duration CHAIN_TTL = Duration.ofSeconds(30);
+	private static final String BROWSER_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+			+ "(KHTML, like Gecko) Chrome/124.0 Safari/537.36";
+	private static final String NSE_BASE = "https://www.nseindia.com";
+	private static final String NSE_REFERER = NSE_BASE + "/option-chain";
+
+	// ---- Yahoo chart response ----
+
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record ChartResponse(Chart chart) {
+	}
+
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record Chart(List<Result> result, Object error) {
+	}
+
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record Result(Meta meta) {
+	}
+
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record Meta(String symbol, Double regularMarketPrice, Double regularMarketDayHigh,
+			Double regularMarketDayLow, Double chartPreviousClose) {
+	}
+
+	// ---- NSE responses ----
+
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record NseContractInfo(List<String> expiryDates) {
+	}
+
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record NseChainResponse(NseRecords records) {
+	}
+
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record NseRecords(List<NseRow> data, String timestamp, Double underlyingValue, List<String> expiryDates) {
+	}
+
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record NseRow(Integer strikePrice, @JsonProperty("CE") NseLeg ce, @JsonProperty("PE") NseLeg pe) {
+	}
+
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record NseLeg(Double lastPrice, Double change, Double pChange, Long openInterest,
+			Long changeinOpenInterest, Double impliedVolatility, Long totalTradedVolume,
+			Double buyPrice1, Double sellPrice1) {
+	}
+
+	private record Cached<T>(T value, long fetchedAtNanos) {
+		boolean isFresh(Duration ttl) {
+			return System.nanoTime() - fetchedAtNanos < ttl.toNanos();
+		}
+	}
+
+	private final RestClient yahoo = RestClient.builder()
+			.baseUrl("https://query1.finance.yahoo.com")
+			.defaultHeader("User-Agent", "Mozilla/5.0")
+			.build();
+
+	private final RestClient nse = RestClient.builder()
+			.requestFactory(new JdkClientHttpRequestFactory(HttpClient.newBuilder()
+					.cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL))
+					.followRedirects(HttpClient.Redirect.NORMAL)
+					.connectTimeout(Duration.ofSeconds(10))
+					.build()))
+			.baseUrl(NSE_BASE)
+			.defaultHeader("User-Agent", BROWSER_UA)
+			.defaultHeader("Accept-Language", "en-US,en;q=0.9")
+			.build();
+
+	private final Map<String, Cached<Quote>> quoteCache = new ConcurrentHashMap<>();
+	private final Map<String, Cached<OptionChain>> chainCache = new ConcurrentHashMap<>();
+	private volatile boolean nseWarmedUp;
+
+	@Override
+	public Quote getQuote(String yahooSymbol) throws IOException {
+		Cached<Quote> cached = quoteCache.get(yahooSymbol);
+		if (cached != null && cached.isFresh(QUOTE_TTL)) {
+			return cached.value();
+		}
+
+		ChartResponse body = yahoo.get()
+				.uri("/v8/finance/chart/{symbol}?interval=1d&range=1d", yahooSymbol)
+				.retrieve()
+				.body(ChartResponse.class);
+
+		if (body == null || body.chart() == null || body.chart().result() == null
+				|| body.chart().result().isEmpty() || body.chart().result().get(0).meta() == null
+				|| body.chart().result().get(0).meta().regularMarketPrice() == null) {
+			throw new IOException("No quote returned by Yahoo for " + yahooSymbol);
+		}
+
+		Meta m = body.chart().result().get(0).meta();
+		double price = m.regularMarketPrice();
+		double prev = m.chartPreviousClose() == null ? price : m.chartPreviousClose();
+		double change = price - prev;
+		double changePct = prev == 0 ? 0 : change / prev * 100;
+
+		Quote quote = new Quote(yahooSymbol, price, round2(change), round2(changePct),
+				orZero(m.regularMarketDayHigh()), orZero(m.regularMarketDayLow()), prev);
+		quoteCache.put(yahooSymbol, new Cached<>(quote, System.nanoTime()));
+		return quote;
+	}
+
+
+
+	@Override
+	public OptionChain getNiftyOptionChain(String expiry) throws IOException {
+		return getNseIndexOptionChain("NIFTY", expiry);
+	}
+
+	private OptionChain getNseIndexOptionChain(String nseSymbol, String expiry) throws IOException {
+		String cacheKey = nseSymbol + "|" + (expiry == null ? "" : expiry.trim());
+		Cached<OptionChain> cached = chainCache.get(cacheKey);
+		if (cached != null && cached.isFresh(CHAIN_TTL)) {
+			return cached.value();
+		}
+
+		OptionChain chain;
+		try {
+			chain = fetchNseOptionChain(nseSymbol, expiry);
+		}
+		catch (IOException | RestClientException e) {
+			// NSE session cookies expire; refresh them once and retry.
+			nseWarmedUp = false;
+			try {
+				chain = fetchNseOptionChain(nseSymbol, expiry);
+			}
+			catch (RestClientException retryFailure) {
+				throw new IOException("NSE request failed: " + retryFailure.getMessage(), retryFailure);
+			}
+		}
+		chainCache.put(cacheKey, new Cached<>(chain, System.nanoTime()));
+		return chain;
+	}
+
+	private OptionChain fetchNseOptionChain(String nseSymbol, String expiry) throws IOException {
+		warmUpNse();
+
+		String resolvedExpiry = expiry;
+		if (resolvedExpiry == null || resolvedExpiry.isBlank()) {
+			NseContractInfo info = nseGet(NseContractInfo.class,
+					"/api/option-chain-contract-info?symbol={symbol}", nseSymbol);
+			if (info == null || info.expiryDates() == null || info.expiryDates().isEmpty()) {
+				throw new IOException("NSE returned no expiry dates for " + nseSymbol);
+			}
+			resolvedExpiry = info.expiryDates().get(0);
+		}
+
+		NseChainResponse body = nseGet(NseChainResponse.class,
+				"/api/option-chain-v3?type=Indices&symbol={symbol}&expiry={expiry}",
+				nseSymbol, resolvedExpiry.trim());
+		if (body == null || body.records() == null || body.records().data() == null) {
+			throw new IOException("NSE returned no option chain for " + nseSymbol + " expiry " + resolvedExpiry);
+		}
+
+		NseRecords r = body.records();
+		List<OptionStrike> strikes = r.data().stream()
+				.filter(row -> row.strikePrice() != null)
+				.map(row -> new OptionStrike(row.strikePrice(), toLeg(row.ce()), toLeg(row.pe())))
+				.sorted(Comparator.comparingInt(OptionStrike::strike))
+				.toList();
+
+		return new OptionChain(nseSymbol, resolvedExpiry.trim(), orZero(r.underlyingValue()), r.timestamp(),
+				r.expiryDates() == null ? List.of() : r.expiryDates(), strikes);
+	}
+
+	private <T> T nseGet(Class<T> type, String uri, Object... vars) {
+		return nse.get()
+				.uri(uri, vars)
+				.header("Accept", "application/json")
+				.header("Referer", NSE_REFERER)
+				.retrieve()
+				.body(type);
+	}
+
+	private void warmUpNse() {
+		if (nseWarmedUp) {
+			return;
+		}
+		// Visiting the page makes NSE set the session cookies its API checks for.
+		nse.get().uri("/option-chain").header("Accept", "text/html").retrieve().toBodilessEntity();
+		nseWarmedUp = true;
+	}
+
+	private static OptionLeg toLeg(NseLeg leg) {
+		if (leg == null) {
+			return null;
+		}
+		return new OptionLeg(orZero(leg.lastPrice()), orZero(leg.change()), round2(orZero(leg.pChange())),
+				orZero(leg.openInterest()), orZero(leg.changeinOpenInterest()), orZero(leg.impliedVolatility()),
+				orZero(leg.totalTradedVolume()), orZero(leg.buyPrice1()), orZero(leg.sellPrice1()));
+	}
+
+	private static double orZero(Double v) {
+		return v == null ? 0.0 : v;
+	}
+
+	private static long orZero(Long v) {
+		return v == null ? 0L : v;
+	}
+
+	private static double round2(double v) {
+		return Math.round(v * 100.0) / 100.0;
+	}
+}
