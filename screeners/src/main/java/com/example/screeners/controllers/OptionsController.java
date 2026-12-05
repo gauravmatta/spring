@@ -65,6 +65,18 @@ public class OptionsController {
 				q.dayHigh(), q.dayLow(), atm, strikes);
 	}
 
+	/** Nifty option listings that an inverted cup and handle on Nifty does not rule out. */
+	@GetMapping("/nifty/best")
+	public OptionChain bestNiftyStrike(@RequestParam(required = false) String expiry) {
+		try {
+			return quotes.bestNiftyStrike(expiry);
+		}
+		catch (IOException | RuntimeException e) {
+			throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+					"Could not build the best Nifty strikes: " + e.getMessage(), e);
+		}
+	}
+
 	/** All Nifty option listings for one expiry (nearest expiry when none is given). */
 	@GetMapping("/nifty/chain")
 	public OptionChain niftyChain(@RequestParam(required = false) String expiry) {

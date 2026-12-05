@@ -8,12 +8,15 @@ import java.time.Duration;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 
+import com.example.screeners.dtos.InvertedCupAndHandleResult;
 import com.example.screeners.dtos.OptionChain;
 import com.example.screeners.dtos.OptionLeg;
 import com.example.screeners.dtos.OptionStrike;
 import com.example.screeners.service.IndexQuoteService;
+import com.example.screeners.util.BearishPatternFilter;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -36,6 +39,7 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 
 	private static final Duration QUOTE_TTL = Duration.ofSeconds(5);
 	private static final Duration CHAIN_TTL = Duration.ofSeconds(30);
+	private static final Duration HISTORY_TTL = Duration.ofSeconds(60);
 	private static final String BROWSER_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
 			+ "(KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 	private static final String NSE_BASE = "https://www.nseindia.com";
@@ -52,7 +56,15 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 	}
 
 	@JsonIgnoreProperties(ignoreUnknown = true)
-	record Result(Meta meta) {
+	record Result(Meta meta, Indicators indicators) {
+	}
+
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record Indicators(List<PriceSeries> quote) {
+	}
+
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record PriceSeries(List<Double> close) {
 	}
 
 	@JsonIgnoreProperties(ignoreUnknown = true)
@@ -108,7 +120,10 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 
 	private final Map<String, Cached<Quote>> quoteCache = new ConcurrentHashMap<>();
 	private final Map<String, Cached<OptionChain>> chainCache = new ConcurrentHashMap<>();
+	private final Map<String, Cached<List<Double>>> historyCache = new ConcurrentHashMap<>();
 	private volatile boolean nseWarmedUp;
+
+
 
 	@Override
 	public Quote getQuote(String yahooSymbol) throws IOException {
@@ -143,8 +158,46 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 
 
 	@Override
+	public List<Double> getDailyCloses(String yahooSymbol, String range) throws IOException {
+		String cacheKey = yahooSymbol + "|" + range;
+		Cached<List<Double>> cached = historyCache.get(cacheKey);
+		if (cached != null && cached.isFresh(HISTORY_TTL)) {
+			return cached.value();
+		}
+
+		ChartResponse body = yahoo.get()
+				.uri("/v8/finance/chart/{symbol}?interval=1d&range={range}", yahooSymbol, range)
+				.retrieve()
+				.body(ChartResponse.class);
+
+		if (body == null || body.chart() == null || body.chart().result() == null
+				|| body.chart().result().isEmpty()) {
+			throw new IOException("No price history returned by Yahoo for " + yahooSymbol);
+		}
+		Indicators indicators = body.chart().result().get(0).indicators();
+		if (indicators == null || indicators.quote() == null || indicators.quote().isEmpty()
+				|| indicators.quote().get(0).close() == null) {
+			throw new IOException("No closing prices returned by Yahoo for " + yahooSymbol);
+		}
+
+		// Yahoo uses null for days without a close (e.g. holidays); drop them.
+		List<Double> closes = indicators.quote().get(0).close().stream()
+				.filter(Objects::nonNull)
+				.toList();
+		historyCache.put(cacheKey, new Cached<>(closes, System.nanoTime()));
+		return closes;
+	}
+
+	@Override
 	public OptionChain getNiftyOptionChain(String expiry) throws IOException {
 		return getNseIndexOptionChain("NIFTY", expiry);
+	}
+
+	@Override
+	public OptionChain bestNiftyStrike(String expiry) throws IOException {
+		OptionChain chain = getNiftyOptionChain(expiry);
+		InvertedCupAndHandleResult pattern = BearishPatternFilter.invertedCupAndHandleCheck("nifty", this);
+		return BearishPatternFilter.filterOutInvertedCupAndHandle(chain, pattern);
 	}
 
 	private OptionChain getNseIndexOptionChain(String nseSymbol, String expiry) throws IOException {

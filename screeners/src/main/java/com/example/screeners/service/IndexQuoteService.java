@@ -1,9 +1,11 @@
 package com.example.screeners.service;
 
 import java.io.IOException;
+import java.util.List;
 import java.util.Map;
 
 import com.example.screeners.dtos.OptionChain;
+import com.example.screeners.util.BearishPatternFilter;
 
 /**
  * Provides live quotes and option chains for the supported market indices.
@@ -25,6 +27,13 @@ public interface IndexQuoteService {
 	Quote getQuote(String yahooSymbol) throws IOException;
 
 	/**
+	 * Daily closing prices, oldest first.
+	 *
+	 * @param range Yahoo history range, e.g. {@code 3mo}, {@code 6mo}, {@code 1y}
+	 */
+	List<Double> getDailyCloses(String yahooSymbol, String range) throws IOException;
+
+	/**
 	 * All Nifty option listings (every strike, calls and puts) for one expiry.
 	 *
 	 * @param expiry expiry in NSE format, e.g. {@code 08-Dec-2026}; null or blank for the nearest expiry
@@ -34,5 +43,18 @@ public interface IndexQuoteService {
 	/** All Nifty option listings for the nearest expiry. */
 	default OptionChain getNiftyOptionChain() throws IOException {
 		return getNiftyOptionChain(null);
+	}
+
+	/**
+	 * The Nifty option chain with the listings an inverted cup and handle on Nifty rules out
+	 * removed (see {@link BearishPatternFilter#filterOutInvertedCupAndHandle}).
+	 *
+	 * @param expiry expiry in NSE format, e.g. {@code 08-Dec-2026}; null or blank for the nearest expiry
+	 */
+	OptionChain bestNiftyStrike(String expiry) throws IOException;
+
+	/** {@link #bestNiftyStrike(String)} for the nearest expiry. */
+	default OptionChain bestNiftyStrike() throws IOException {
+		return bestNiftyStrike(null);
 	}
 }

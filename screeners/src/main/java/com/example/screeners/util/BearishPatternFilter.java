@@ -1,17 +1,36 @@
 package com.example.screeners.util;
 
+import java.io.IOException;
 import java.util.List;
 
+import com.example.screeners.dtos.InvertedCupAndHandleResult;
 import com.example.screeners.dtos.OptionChain;
 import com.example.screeners.dtos.OptionStrike;
+import com.example.screeners.service.IndexQuoteService;
 
 /**
- * Filters option strikes that match a bearish pattern.
- *
- * Placeholder: the bearish rules have not been defined yet, so {@link #filter} currently
- * returns no strikes. Implement {@link #isBearish(OptionStrike)} to define the pattern.
+ * Filters and checks for bearish patterns.
  */
 public final class BearishPatternFilter {
+
+	/** Daily history fetched for pattern checks (~125 trading days). */
+	static final String HISTORY_RANGE = "6mo";
+
+	static final int MIN_CUP_BARS = 20;
+	static final int MAX_CUP_BARS = 100;
+	static final int MIN_HANDLE_BARS = 3;
+	static final int MAX_HANDLE_BARS = 20;
+	/** Left and right rims must be within 5% of each other. */
+	static final double RIM_TOLERANCE = 0.05;
+	/** Closes inside the cup, and in the handle before the latest close, may dip at most 1% below the rims. */
+	static final double SUPPORT_TOLERANCE = 0.01;
+	/** The cup top must be at least 3% above the rims. */
+	static final double MIN_CUP_DEPTH = 0.03;
+	/** The handle may rally back at most half of the cup depth. */
+	static final double MAX_HANDLE_RETRACE = 0.5;
+	/** The cup top must sit in the middle half of the cup, which keeps the cup rounded. */
+	static final double TOP_POSITION_MIN = 0.25;
+	static final double TOP_POSITION_MAX = 0.75;
 
 	private BearishPatternFilter() {
 	}
@@ -29,5 +48,140 @@ public final class BearishPatternFilter {
 	/** TODO: define the bearish rule for a single strike. */
 	static boolean isBearish(OptionStrike strike) {
 		return false;
+	}
+
+	/**
+	 * Removes the option listings that an inverted cup and handle on the underlying index rules out.
+	 *
+	 * The pattern is bearish, so when it is detected the call (CE) side of every strike is dropped
+	 * and only the puts remain. Strikes left with no listing are removed. When the pattern is not
+	 * detected the chain is returned unchanged.
+	 */
+	public static OptionChain filterOutInvertedCupAndHandle(OptionChain chain, InvertedCupAndHandleResult pattern) {
+		if (chain == null || pattern == null || !pattern.detected()) {
+			return chain;
+		}
+		List<OptionStrike> remaining = chain.strikes().stream()
+				.filter(strike -> strike.put() != null)
+				.map(strike -> new OptionStrike(strike.strike(), null, strike.put()))
+				.toList();
+		return new OptionChain(chain.symbol(), chain.expiry(), chain.underlyingValue(), chain.timestamp(),
+				chain.expiryDates(), remaining);
+	}
+
+	/**
+	 * Checks an index's recent daily closes for an inverted cup and handle.
+	 *
+	 * @param index  index key: {@code nifty}, {@code banknifty} or {@code sensex}
+	 * @param quotes service used to fetch the index's price history
+	 * @throws IllegalArgumentException if the index is unknown
+	 * @throws IOException              if the price history can't be fetched
+	 */
+	public static InvertedCupAndHandleResult invertedCupAndHandleCheck(String index, IndexQuoteService quotes)
+			throws IOException {
+		String key = index == null ? "" : index.toLowerCase();
+		IndexQuoteService.Index meta = IndexQuoteService.INDICES.get(key);
+		if (meta == null) {
+			throw new IllegalArgumentException("Unknown index: " + index);
+		}
+		return invertedCupAndHandleCheck(key, quotes.getDailyCloses(meta.yahooSymbol(), HISTORY_RANGE));
+	}
+
+	/**
+	 * Checks daily closes (oldest first) for an inverted cup and handle.
+	 *
+	 * The pattern is a rounded rally and decline (the inverted cup) whose two ends, the rims,
+	 * sit at about the same level. It is followed by a small rally (the handle) that recovers
+	 * at most half of the cup's depth. The rim level is the support line: a close below it
+	 * confirms the breakdown.
+	 *
+	 * When several cups qualify, the deepest one is reported.
+	 */
+	public static InvertedCupAndHandleResult invertedCupAndHandleCheck(String index, List<Double> closes) {
+		int n = closes == null ? 0 : closes.size();
+		double lastClose = n == 0 ? 0 : closes.get(n - 1);
+		if (n < MIN_CUP_BARS + MIN_HANDLE_BARS + 1) {
+			return InvertedCupAndHandleResult.notDetected(index, lastClose,
+					"Not enough price history: " + n + " closes");
+		}
+
+		InvertedCupAndHandleResult best = null;
+		double bestDepth = 0;
+
+		// The handle runs from just after the right rim to the latest close.
+		for (int r = n - 1 - MIN_HANDLE_BARS; r >= Math.max(MIN_CUP_BARS, n - 1 - MAX_HANDLE_BARS); r--) {
+			double rightRim = closes.get(r);
+			double handleHigh = max(closes, r + 1, n - 1);
+			// The handle must hold above support; only the latest close may break below it.
+			if (min(closes, r + 1, n - 2) < rightRim * (1 - SUPPORT_TOLERANCE)) {
+				continue;
+			}
+
+			for (int l = r - MIN_CUP_BARS; l >= Math.max(0, r - MAX_CUP_BARS); l--) {
+				double leftRim = closes.get(l);
+				double lowerRim = Math.min(leftRim, rightRim);
+				if (Math.abs(leftRim - rightRim) / Math.max(leftRim, rightRim) > RIM_TOLERANCE) {
+					continue;
+				}
+
+				int top = argMax(closes, l, r);
+				double cupTop = closes.get(top);
+				double position = (double) (top - l) / (r - l);
+				if (position < TOP_POSITION_MIN || position > TOP_POSITION_MAX) {
+					continue;
+				}
+
+				double depth = cupTop - (leftRim + rightRim) / 2;
+				if (depth / cupTop < MIN_CUP_DEPTH) {
+					continue;
+				}
+				// The rims must be the cup's lows: nothing inside it closes noticeably below them.
+				if (min(closes, l, r) < lowerRim * (1 - SUPPORT_TOLERANCE)) {
+					continue;
+				}
+				// The handle must rally above the right rim, but recover no more than half the depth.
+				if (handleHigh <= rightRim || handleHigh - rightRim > MAX_HANDLE_RETRACE * depth) {
+					continue;
+				}
+
+				if (depth > bestDepth) {
+					bestDepth = depth;
+					boolean breakdown = lastClose < rightRim;
+					best = new InvertedCupAndHandleResult(index, true, breakdown, leftRim, cupTop, rightRim,
+							handleHigh, round2(rightRim - depth), lastClose,
+							breakdown ? "Inverted cup and handle with breakdown below support"
+									: "Inverted cup and handle forming; no breakdown below support yet");
+				}
+			}
+		}
+
+		return best != null ? best
+				: InvertedCupAndHandleResult.notDetected(index, lastClose, "No inverted cup and handle found");
+	}
+
+	private static int argMax(List<Double> values, int from, int to) {
+		int best = from;
+		for (int i = from + 1; i <= to; i++) {
+			if (values.get(i) > values.get(best)) {
+				best = i;
+			}
+		}
+		return best;
+	}
+
+	private static double max(List<Double> values, int from, int to) {
+		return values.get(argMax(values, from, to));
+	}
+
+	private static double min(List<Double> values, int from, int to) {
+		double min = values.get(from);
+		for (int i = from + 1; i <= to; i++) {
+			min = Math.min(min, values.get(i));
+		}
+		return min;
+	}
+
+	private static double round2(double v) {
+		return Math.round(v * 100.0) / 100.0;
 	}
 }
