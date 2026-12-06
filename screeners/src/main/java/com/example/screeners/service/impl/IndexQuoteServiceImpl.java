@@ -13,6 +13,7 @@ import java.util.Objects;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 
+import com.example.screeners.constants.APIConstants;
 import com.example.screeners.dtos.InvertedCupAndHandleResult;
 import com.example.screeners.dtos.OptionChain;
 import com.example.screeners.dtos.OptionLeg;
@@ -54,8 +55,6 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 	private static final Map<Integer, String> YAHOO_RANGES = Map.of(1, "1d", 5, "1mo", 15, "1mo", 30, "1mo");
 	private static final String BROWSER_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
 			+ "(KHTML, like Gecko) Chrome/124.0 Safari/537.36";
-	private static final String NSE_BASE = "https://www.nseindia.com";
-	private static final String NSE_REFERER = NSE_BASE + "/option-chain";
 
 	// ---- Yahoo chart response ----
 
@@ -120,7 +119,7 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 	}
 
 	private final RestClient yahoo = RestClient.builder()
-			.baseUrl("https://query1.finance.yahoo.com")
+			.baseUrl(APIConstants.YAHOO_BASE_URL)
 			.defaultHeader("User-Agent", "Mozilla/5.0")
 			.build();
 
@@ -130,7 +129,7 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 					.followRedirects(HttpClient.Redirect.NORMAL)
 					.connectTimeout(Duration.ofSeconds(10))
 					.build()))
-			.baseUrl(NSE_BASE)
+			.baseUrl(APIConstants.NSE_BASE_URL)
 			.defaultHeader("User-Agent", BROWSER_UA)
 			.defaultHeader("Accept-Language", "en-US,en;q=0.9")
 			.build();
@@ -151,7 +150,7 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 		}
 
 		ChartResponse body = yahoo.get()
-				.uri("/v8/finance/chart/{symbol}?interval=1d&range=1d", yahooSymbol)
+				.uri(APIConstants.YAHOO_CHART_DAILY, yahooSymbol)
 				.retrieve()
 				.body(ChartResponse.class);
 
@@ -190,7 +189,7 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 
 		// Yahoo serves these candle sizes itself (interval=1m, 5m, 15m, 30m).
 		ChartResponse body = yahoo.get()
-				.uri("/v8/finance/chart/{symbol}?interval={interval}m&range={range}", yahooSymbol,
+				.uri(APIConstants.YAHOO_CHART_INTRADAY, yahooSymbol,
 						timeframeMinutes, range)
 				.retrieve()
 				.body(ChartResponse.class);
@@ -275,7 +274,7 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 		String resolvedExpiry = expiry;
 		if (resolvedExpiry == null || resolvedExpiry.isBlank()) {
 			NseContractInfo info = nseGet(NseContractInfo.class,
-					"/api/option-chain-contract-info?symbol={symbol}", nseSymbol);
+					APIConstants.NSE_CONTRACT_INFO, nseSymbol);
 			if (info == null || info.expiryDates() == null || info.expiryDates().isEmpty()) {
 				throw new IOException("NSE returned no expiry dates for " + nseSymbol);
 			}
@@ -283,7 +282,7 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 		}
 
 		NseChainResponse body = nseGet(NseChainResponse.class,
-				"/api/option-chain-v3?type=Indices&symbol={symbol}&expiry={expiry}",
+				APIConstants.NSE_OPTION_CHAIN,
 				nseSymbol, resolvedExpiry.trim());
 		if (body == null || body.records() == null || body.records().data() == null) {
 			throw new IOException("NSE returned no option chain for " + nseSymbol + " expiry " + resolvedExpiry);
@@ -343,14 +342,14 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 		NseContractChart chart;
 		try {
 			warmUpNse();
-			chart = nseGet(NseContractChart.class, "/api/chart-databyindex?index={id}", identifier);
+			chart = nseGet(NseContractChart.class, APIConstants.NSE_CHART_DATA, identifier);
 		}
 		catch (RestClientException e) {
 			// NSE session cookies expire; refresh them once and retry.
 			nseWarmedUp = false;
 			try {
 				warmUpNse();
-				chart = nseGet(NseContractChart.class, "/api/chart-databyindex?index={id}", identifier);
+				chart = nseGet(NseContractChart.class, APIConstants.NSE_CHART_DATA, identifier);
 			}
 			catch (RestClientException retryFailure) {
 				throw new IOException("NSE request failed: " + retryFailure.getMessage(), retryFailure);
@@ -367,7 +366,7 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 		return nse.get()
 				.uri(uri, vars)
 				.header("Accept", "application/json")
-				.header("Referer", NSE_REFERER)
+				.header("Referer", APIConstants.NSE_REFERER)
 				.retrieve()
 				.body(type);
 	}
@@ -377,7 +376,7 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 			return;
 		}
 		// Visiting the page makes NSE set the session cookies its API checks for.
-		nse.get().uri("/option-chain").header("Accept", "text/html").retrieve().toBodilessEntity();
+		nse.get().uri(APIConstants.NSE_OPTION_CHAIN_PAGE).header("Accept", "text/html").retrieve().toBodilessEntity();
 		nseWarmedUp = true;
 	}
 

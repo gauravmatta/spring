@@ -6,6 +6,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.IntStream;
 
+import com.example.screeners.constants.APIConstants;
 import com.example.screeners.dtos.AscendingContinuousPatternResult;
 import com.example.screeners.dtos.OptionChain;
 import com.example.screeners.dtos.OptionSide;
@@ -26,7 +27,7 @@ import org.springframework.web.server.ResponseStatusException;
  * spot price and option premiums (LTP) are not available yet.
  */
 @RestController
-@RequestMapping("/api/options")
+@RequestMapping(APIConstants.OPTIONS_BASE)
 public class OptionsController {
 
 	private static final int STRIKES_EACH_SIDE = 5;
@@ -44,7 +45,7 @@ public class OptionsController {
 		this.quotes = quotes;
 	}
 
-	@GetMapping("/{index}")
+	@GetMapping(APIConstants.OPTIONS_BY_INDEX)
 	public IndexOptions options(@PathVariable String index) {
 		String key = index.toLowerCase();
 		IndexQuoteService.Index meta = IndexQuoteService.INDICES.get(key);
@@ -79,7 +80,7 @@ public class OptionsController {
 	 *
 	 * @param timeframe candle size in minutes of the chart the pattern is checked on
 	 */
-	@GetMapping("/nifty/best")
+	@GetMapping(APIConstants.OPTIONS_NIFTY_BEST)
 	public OptionChain bestNiftyStrike(@RequestParam(required = false) String expiry,
 			@RequestParam(defaultValue = "1") int timeframe) {
 		if (!TIMEFRAMES.contains(timeframe)) {
@@ -101,7 +102,7 @@ public class OptionsController {
 	 * @param side      {@code CE} or {@code PE}
 	 * @param timeframe candle size in minutes
 	 */
-	@GetMapping("/nifty/strikes/{strike}/ascending-continuous")
+	@GetMapping(APIConstants.OPTIONS_NIFTY_ASCENDING_CONTINUOUS)
 	public AscendingContinuousPatternResult ascendingContinuous(@PathVariable int strike,
 			@RequestParam String side, @RequestParam(required = false) String expiry,
 			@RequestParam(defaultValue = "5") int timeframe) {
@@ -131,7 +132,7 @@ public class OptionsController {
 	}
 
 	/** All Nifty option listings for one expiry (nearest expiry when none is given). */
-	@GetMapping("/nifty/chain")
+	@GetMapping(APIConstants.OPTIONS_NIFTY_CHAIN)
 	public OptionChain niftyChain(@RequestParam(required = false) String expiry) {
 		try {
 			return quotes.getNiftyOptionChain(expiry);

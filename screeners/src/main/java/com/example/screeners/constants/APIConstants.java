@@ -1,0 +1,31 @@
+package com.example.screeners.constants;
+
+/** Every API path and external endpoint the application serves or calls. */
+public final class APIConstants {
+
+	private APIConstants() {
+	}
+
+	// ---- Endpoints served by this application ----
+
+	public static final String OPTIONS_BASE = "/api/options";
+	public static final String OPTIONS_BY_INDEX = "/{index}";
+	public static final String OPTIONS_NIFTY_BEST = "/nifty/best";
+	public static final String OPTIONS_NIFTY_ASCENDING_CONTINUOUS = "/nifty/strikes/{strike}/ascending-continuous";
+	public static final String OPTIONS_NIFTY_CHAIN = "/nifty/chain";
+
+	// ---- Yahoo Finance ----
+
+	public static final String YAHOO_BASE_URL = "https://query1.finance.yahoo.com";
+	public static final String YAHOO_CHART_DAILY = "/v8/finance/chart/{symbol}?interval=1d&range=1d";
+	public static final String YAHOO_CHART_INTRADAY = "/v8/finance/chart/{symbol}?interval={interval}m&range={range}";
+
+	// ---- NSE India ----
+
+	public static final String NSE_BASE_URL = "https://www.nseindia.com";
+	public static final String NSE_OPTION_CHAIN_PAGE = "/option-chain";
+	public static final String NSE_REFERER = NSE_BASE_URL + NSE_OPTION_CHAIN_PAGE;
+	public static final String NSE_CONTRACT_INFO = "/api/option-chain-contract-info?symbol={symbol}";
+	public static final String NSE_OPTION_CHAIN = "/api/option-chain-v3?type=Indices&symbol={symbol}&expiry={expiry}";
+	public static final String NSE_CHART_DATA = "/api/chart-databyindex?index={id}";
+}
