@@ -122,7 +122,7 @@ public class OptionsController {
 					.findFirst()
 					.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
 							"No Nifty strike " + strike + " for this expiry"));
-			return BullishPatternFilter.ascendingContinuousPattern(found, optionSide, quotes, timeframe);
+			return BullishPatternFilter.ascendingContinuousTrianglePattern(found, optionSide, quotes, timeframe);
 		}
 		catch (IOException | IllegalArgumentException e) {
 			throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,

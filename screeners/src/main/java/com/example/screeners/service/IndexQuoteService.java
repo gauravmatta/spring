@@ -67,7 +67,7 @@ public interface IndexQuoteService {
 	 * The Nifty option chain filtered twice: first the listings an inverted cup and handle on Nifty
 	 * rules out are removed (see {@link BearishPatternFilter#filterOutInvertedCupAndHandle}), then only
 	 * the near-the-money contracts whose own premium chart shows an ascending continuous pattern are
-	 * kept (see {@link BullishPatternFilter#filterInAscendingContinuousPattern}).
+	 * kept (see {@link BullishPatternFilter#filterAscendingContinuousTrianglePattern}).
 	 *
 	 * @param expiry           expiry in NSE format, e.g. {@code 08-Dec-2026}; null or blank for the nearest expiry
 	 * @param timeframeMinutes candle size of the live chart the pattern is checked on: 1, 5, 15 or 30

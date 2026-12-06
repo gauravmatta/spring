@@ -65,14 +65,14 @@ public final class BullishPatternFilter {
 	 * checked (each check is an NSE request); strikes further out are dropped. A call or put is kept only
 	 * if its pattern is detected, and a strike with neither side left is removed.
 	 */
-	public static OptionChain filterInAscendingContinuousPattern(OptionChain chain, IndexQuoteService quotes,
+	public static OptionChain filterAscendingContinuousTrianglePattern(OptionChain chain, IndexQuoteService quotes,
 			int timeframeMinutes, int strikesEachSide) throws IOException {
-		return filterInAscendingContinuousPattern(chain, strikesEachSide,
-				(strike, side) -> ascendingContinuousPattern(strike, side, quotes, timeframeMinutes).detected());
+		return filterAscendingContinuousTrianglePattern(chain, strikesEachSide,
+				(strike, side) -> ascendingContinuousTrianglePattern(strike, side, quotes, timeframeMinutes).detected());
 	}
 
-	/** {@link #filterInAscendingContinuousPattern(OptionChain, IndexQuoteService, int, int)} with a custom check. */
-	public static OptionChain filterInAscendingContinuousPattern(OptionChain chain, int strikesEachSide,
+	/** {@link #filterAscendingContinuousTrianglePattern(OptionChain, IndexQuoteService, int, int)} with a custom check. */
+	public static OptionChain filterAscendingContinuousTrianglePattern(OptionChain chain, int strikesEachSide,
 			LegCheck check) throws IOException {
 		if (chain == null || chain.strikes() == null || chain.strikes().isEmpty()) {
 			return chain;
@@ -111,7 +111,7 @@ public final class BullishPatternFilter {
 	 * @throws IllegalArgumentException if the timeframe is not supported
 	 * @throws IOException              if the contract's prices can't be fetched
 	 */
-	public static AscendingContinuousPatternResult ascendingContinuousPattern(OptionStrike strike, OptionSide side,
+	public static AscendingContinuousPatternResult ascendingContinuousTrianglePattern(OptionStrike strike, OptionSide side,
 			IndexQuoteService quotes, int timeframeMinutes) throws IOException {
 		OptionLeg leg = strike == null || side == null ? null : side.of(strike);
 		if (leg == null || leg.identifier() == null || leg.identifier().isBlank()) {
@@ -119,7 +119,7 @@ public final class BullishPatternFilter {
 			return AscendingContinuousPatternResult.notDetected(null, 0, "No listed contract for " + which);
 		}
 		List<Double> closes = quotes.getOptionIntradayCloses(leg.identifier(), timeframeMinutes);
-		return ascendingContinuousPattern(leg.identifier(), closes);
+		return ascendingContinuousTrianglePattern(leg.identifier(), closes);
 	}
 
 	/**
@@ -132,7 +132,7 @@ public final class BullishPatternFilter {
 	 * confirms the breakout. Until then the pattern is reported as forming, as long as the price
 	 * hasn't fallen back below the latest higher low.
 	 */
-	public static AscendingContinuousPatternResult ascendingContinuousPattern(String identifier, List<Double> closes) {
+	public static AscendingContinuousPatternResult ascendingContinuousTrianglePattern(String identifier, List<Double> closes) {
 		int n = closes == null ? 0 : closes.size();
 		double lastClose = n == 0 ? 0 : closes.get(n - 1);
 		if (n < MIN_CANDLES) {

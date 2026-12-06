@@ -38,7 +38,7 @@ class BullishPatternFilterTests {
 		List<Double> closes = triangle();
 		closes.add(104.0);
 
-		AscendingContinuousPatternResult result = BullishPatternFilter.ascendingContinuousPattern("ID", closes);
+		AscendingContinuousPatternResult result = BullishPatternFilter.ascendingContinuousTrianglePattern("ID", closes);
 
 		assertThat(result.detected()).isTrue();
 		assertThat(result.breakoutConfirmed()).isTrue();
@@ -52,7 +52,7 @@ class BullishPatternFilterTests {
 		List<Double> closes = triangle();
 		closes.add(99.0);
 
-		AscendingContinuousPatternResult result = BullishPatternFilter.ascendingContinuousPattern("ID", closes);
+		AscendingContinuousPatternResult result = BullishPatternFilter.ascendingContinuousTrianglePattern("ID", closes);
 
 		assertThat(result.detected()).isTrue();
 		assertThat(result.breakoutConfirmed()).isFalse();
@@ -63,7 +63,7 @@ class BullishPatternFilterTests {
 		List<Double> closes = zigzag(85, 100, 92, 100, 86, 100, 80, 95);
 		closes.add(99.0);
 
-		AscendingContinuousPatternResult result = BullishPatternFilter.ascendingContinuousPattern("ID", closes);
+		AscendingContinuousPatternResult result = BullishPatternFilter.ascendingContinuousTrianglePattern("ID", closes);
 
 		assertThat(result.detected()).isFalse();
 		assertThat(result.message()).isEqualTo("Swing lows are not rising");
@@ -74,7 +74,7 @@ class BullishPatternFilterTests {
 		List<Double> closes = triangle();
 		closes.add(88.0);
 
-		assertThat(BullishPatternFilter.ascendingContinuousPattern("ID", closes).detected()).isFalse();
+		assertThat(BullishPatternFilter.ascendingContinuousTrianglePattern("ID", closes).detected()).isFalse();
 	}
 
 	@Test
@@ -84,12 +84,12 @@ class BullishPatternFilterTests {
 			closes.add(50.0 + i);
 		}
 
-		assertThat(BullishPatternFilter.ascendingContinuousPattern("ID", closes).detected()).isFalse();
+		assertThat(BullishPatternFilter.ascendingContinuousTrianglePattern("ID", closes).detected()).isFalse();
 	}
 
 	@Test
 	void reportsNotEnoughHistory() {
-		AscendingContinuousPatternResult result = BullishPatternFilter.ascendingContinuousPattern("ID",
+		AscendingContinuousPatternResult result = BullishPatternFilter.ascendingContinuousTrianglePattern("ID",
 				List.of(1.0, 2.0, 3.0));
 
 		assertThat(result.detected()).isFalse();
@@ -115,7 +115,7 @@ class BullishPatternFilterTests {
 				(strike.strike() == 25500 && side == OptionSide.CALL)
 						|| (strike.strike() == 25600 && side == OptionSide.PUT);
 
-		OptionChain result = BullishPatternFilter.filterInAscendingContinuousPattern(chain(), 10, check);
+		OptionChain result = BullishPatternFilter.filterAscendingContinuousTrianglePattern(chain(), 10, check);
 
 		assertThat(result.strikes()).extracting(OptionStrike::strike).containsExactly(25500, 25600);
 		assertThat(result.strikes().get(0).call()).isNotNull();
@@ -133,7 +133,7 @@ class BullishPatternFilterTests {
 			return true;
 		};
 
-		OptionChain result = BullishPatternFilter.filterInAscendingContinuousPattern(chain(), 2, check);
+		OptionChain result = BullishPatternFilter.filterAscendingContinuousTrianglePattern(chain(), 2, check);
 
 		assertThat(checked).containsExactly(25300, 25400, 25500, 25600, 25700);
 		assertThat(result.strikes()).extracting(OptionStrike::strike)
@@ -148,7 +148,7 @@ class BullishPatternFilterTests {
 		List<OptionSide> checkedSides = new ArrayList<>();
 		BullishPatternFilter.LegCheck check = (strike, side) -> checkedSides.add(side);
 
-		OptionChain result = BullishPatternFilter.filterInAscendingContinuousPattern(putsOnly, 10, check);
+		OptionChain result = BullishPatternFilter.filterAscendingContinuousTrianglePattern(putsOnly, 10, check);
 
 		assertThat(checkedSides).containsExactly(OptionSide.PUT);
 		assertThat(result.strikes()).hasSize(1);
@@ -157,7 +157,7 @@ class BullishPatternFilterTests {
 
 	@Test
 	void noMatchesGivesEmptyChainWithMetadata() throws Exception {
-		OptionChain result = BullishPatternFilter.filterInAscendingContinuousPattern(chain(), 10, (s, side) -> false);
+		OptionChain result = BullishPatternFilter.filterAscendingContinuousTrianglePattern(chain(), 10, (s, side) -> false);
 
 		assertThat(result.strikes()).isEmpty();
 		assertThat(result.expiry()).isEqualTo("08-Dec-2026");
@@ -170,7 +170,7 @@ class BullishPatternFilterTests {
 		OptionStrike strike = new OptionStrike(25700, null, put);
 
 		// No service needed: a strike without a call contract is answered before any fetch.
-		AscendingContinuousPatternResult result = BullishPatternFilter.ascendingContinuousPattern(strike,
+		AscendingContinuousPatternResult result = BullishPatternFilter.ascendingContinuousTrianglePattern(strike,
 				OptionSide.CALL, null, 5);
 
 		assertThat(result.detected()).isFalse();

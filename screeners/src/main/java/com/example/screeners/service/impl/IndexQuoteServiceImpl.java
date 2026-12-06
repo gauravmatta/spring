@@ -227,10 +227,10 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 
 	/**
 	 * Keeps only the contracts near the money whose own live premium chart shows an ascending
-	 * continuous pattern (see {@link BullishPatternFilter#filterInAscendingContinuousPattern}).
+	 * continuous pattern (see {@link BullishPatternFilter#filterAscendingContinuousTrianglePattern}).
 	 */
 	private OptionChain filterBulls(OptionChain chain, int timeframeMinutes) throws IOException {
-		return BullishPatternFilter.filterInAscendingContinuousPattern(chain, this, timeframeMinutes,
+		return BullishPatternFilter.filterAscendingContinuousTrianglePattern(chain, this, timeframeMinutes,
 				BULL_CHECK_STRIKES_EACH_SIDE);
 	}
 
