@@ -1,5 +1,12 @@
 package com.example.screeners.service.impl;
 
+import static com.example.screeners.constants.AppConstants.BROWSER_UA;
+import static com.example.screeners.constants.AppConstants.BULL_CHECK_STRIKES_EACH_SIDE;
+import static com.example.screeners.constants.AppConstants.CHAIN_TTL;
+import static com.example.screeners.constants.AppConstants.INTRADAY_TTL;
+import static com.example.screeners.constants.AppConstants.QUOTE_TTL;
+import static com.example.screeners.constants.AppConstants.YAHOO_RANGES;
+
 import java.io.IOException;
 import java.net.CookieManager;
 import java.net.CookiePolicy;
@@ -41,20 +48,6 @@ import org.springframework.web.client.RestClientException;
 @Service
 public class IndexQuoteServiceImpl implements IndexQuoteService {
 
-	private static final Duration QUOTE_TTL = Duration.ofSeconds(5);
-	private static final Duration CHAIN_TTL = Duration.ofSeconds(30);
-	/** Short enough that each new bar is picked up; the frontend refreshes at most once a minute. */
-	private static final Duration INTRADAY_TTL = Duration.ofSeconds(30);
-	/**
-	 * Candle sizes (minutes) Yahoo serves, with the history range fetched for each. 1-minute data is
-	 * only available for a few days, so one session is used; longer candles need about a month to
-	 * have enough bars for a cup and handle.
-	 */
-	/** filterBulls checks this many strikes on each side of the money (each check is an NSE request). */
-	private static final int BULL_CHECK_STRIKES_EACH_SIDE = 10;
-	private static final Map<Integer, String> YAHOO_RANGES = Map.of(1, "1d", 5, "1mo", 15, "1mo", 30, "1mo");
-	private static final String BROWSER_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-			+ "(KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 
 	// ---- Yahoo chart response ----
 

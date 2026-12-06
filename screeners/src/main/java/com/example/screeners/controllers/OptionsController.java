@@ -1,8 +1,10 @@
 package com.example.screeners.controllers;
 
+import static com.example.screeners.constants.AppConstants.STRIKES_EACH_SIDE;
+import static com.example.screeners.constants.AppConstants.TIMEFRAMES;
+
 import java.io.IOException;
 import java.util.List;
-import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.IntStream;
 
@@ -29,9 +31,6 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping(APIConstants.OPTIONS_BASE)
 public class OptionsController {
-
-	private static final int STRIKES_EACH_SIDE = 5;
-
 	public record Strike(int strike, boolean atm) {
 	}
 
@@ -71,9 +70,6 @@ public class OptionsController {
 		return new IndexOptions(key, q.symbol(), q.price(), q.change(), q.changePercent(),
 				q.dayHigh(), q.dayLow(), atm, strikes);
 	}
-
-	/** Candle sizes, in minutes, that the pattern check accepts; these match the frontend dropdown. */
-	private static final Set<Integer> TIMEFRAMES = Set.of(1, 5, 15, 30);
 
 	/**
 	 * Nifty option listings that an inverted cup and handle on Nifty's live chart does not rule out.

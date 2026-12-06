@@ -1,5 +1,16 @@
 package com.example.screeners.util;
 
+import static com.example.screeners.constants.AppConstants.MAX_CUP_BARS;
+import static com.example.screeners.constants.AppConstants.MAX_HANDLE_BARS;
+import static com.example.screeners.constants.AppConstants.MAX_HANDLE_RETRACE;
+import static com.example.screeners.constants.AppConstants.MIN_CUP_BARS;
+import static com.example.screeners.constants.AppConstants.MIN_CUP_DEPTH;
+import static com.example.screeners.constants.AppConstants.MIN_HANDLE_BARS;
+import static com.example.screeners.constants.AppConstants.RIM_TOLERANCE;
+import static com.example.screeners.constants.AppConstants.SUPPORT_TOLERANCE;
+import static com.example.screeners.constants.AppConstants.TOP_POSITION_MAX;
+import static com.example.screeners.constants.AppConstants.TOP_POSITION_MIN;
+
 import java.io.IOException;
 import java.util.List;
 
@@ -12,32 +23,6 @@ import com.example.screeners.service.IndexQuoteService;
  * Filters and checks for bearish patterns.
  */
 public final class BearishPatternFilter {
-
-	// Bar counts apply to any candle size: on the 5-minute chart a 20-bar cup lasts 100 minutes.
-
-	/** The cup spans 20 to 120 candles. */
-	static final int MIN_CUP_BARS = 20;
-	static final int MAX_CUP_BARS = 120;
-	/** The handle spans 3 to 30 candles. */
-	static final int MIN_HANDLE_BARS = 3;
-	static final int MAX_HANDLE_BARS = 30;
-
-	// Price limits below are for the 1-minute chart and grow with the square root of the candle
-	// size (price moves scale roughly that way), e.g. 2.2x on the 5-minute chart.
-
-	/** Left and right rims must be within 0.15% of each other (~40 Nifty points). */
-	static final double RIM_TOLERANCE = 0.0015;
-	/** Closes inside the cup, and in the handle before the latest close, may dip at most 0.05% below the rims. */
-	static final double SUPPORT_TOLERANCE = 0.0005;
-	/** The cup top must be at least 0.2% above the rims (~50 Nifty points). */
-	static final double MIN_CUP_DEPTH = 0.002;
-
-	// Ratios that don't depend on the candle size.
-	/** The handle may rally back at most half of the cup depth. */
-	static final double MAX_HANDLE_RETRACE = 0.5;
-	/** The cup top must sit in the middle half of the cup, which keeps the cup rounded. */
-	static final double TOP_POSITION_MIN = 0.25;
-	static final double TOP_POSITION_MAX = 0.75;
 
 	private BearishPatternFilter() {
 	}

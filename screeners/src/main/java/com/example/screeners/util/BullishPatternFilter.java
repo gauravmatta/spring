@@ -1,5 +1,13 @@
 package com.example.screeners.util;
 
+import static com.example.screeners.constants.AppConstants.MAX_PATTERN_CANDLES;
+import static com.example.screeners.constants.AppConstants.MIN_CANDLES;
+import static com.example.screeners.constants.AppConstants.MIN_HEIGHT;
+import static com.example.screeners.constants.AppConstants.MIN_LOW_RISE;
+import static com.example.screeners.constants.AppConstants.MIN_TOUCH_SPAN;
+import static com.example.screeners.constants.AppConstants.PIVOT_SPAN;
+import static com.example.screeners.constants.AppConstants.RESISTANCE_TOLERANCE;
+
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -15,24 +23,6 @@ import com.example.screeners.service.IndexQuoteService;
  * Filters and checks for bullish patterns.
  */
 public final class BullishPatternFilter {
-
-	// ---- Ascending continuous pattern (ascending triangle) ----
-	// Limits are fractions of the option's premium, so they work for cheap and expensive strikes alike.
-
-	/** A swing high or low must be the extreme of this many candles on each side. */
-	static final int PIVOT_SPAN = 2;
-	/** Fewest candles needed to look for the pattern at all. */
-	static final int MIN_CANDLES = 12;
-	/** The triangle must form within the most recent 60 candles. */
-	static final int MAX_PATTERN_CANDLES = 60;
-	/** First and last resistance touches must be at least 5 candles apart. */
-	static final int MIN_TOUCH_SPAN = 5;
-	/** Swing highs within 2% of the highest one count as touching the same flat resistance. */
-	static final double RESISTANCE_TOLERANCE = 0.02;
-	/** Each swing low must be at least 1% above the previous one. */
-	static final double MIN_LOW_RISE = 0.01;
-	/** The triangle must be at least 5% tall, from resistance down to its first rising low. */
-	static final double MIN_HEIGHT = 0.05;
 
 	private BullishPatternFilter() {
 	}
@@ -210,7 +200,7 @@ public final class BullishPatternFilter {
 
 	/**
 	 * Indices of swing highs (or lows) in {@code from..to}: closes that are the strict extreme of the
-	 * {@link #PIVOT_SPAN} candles before them and at least equal to the ones after. A pivot needs
+	 * {@link com.example.screeners.constants.AppConstants#PIVOT_SPAN} candles before them and at least equal to the ones after. A pivot needs
 	 * that many candles on each side, so the edges of the range can't be pivots.
 	 */
 	private static List<Integer> pivots(List<Double> closes, int from, int to, boolean highs) {
