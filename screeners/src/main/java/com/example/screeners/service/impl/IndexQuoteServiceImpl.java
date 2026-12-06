@@ -5,6 +5,7 @@ import java.net.CookieManager;
 import java.net.CookiePolicy;
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -18,6 +19,7 @@ import com.example.screeners.dtos.OptionLeg;
 import com.example.screeners.dtos.OptionStrike;
 import com.example.screeners.service.IndexQuoteService;
 import com.example.screeners.util.BearishPatternFilter;
+import com.example.screeners.util.BullishPatternFilter;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -47,6 +49,8 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 	 * only available for a few days, so one session is used; longer candles need about a month to
 	 * have enough bars for a cup and handle.
 	 */
+	/** filterBulls checks this many strikes on each side of the money (each check is an NSE request). */
+	private static final int BULL_CHECK_STRIKES_EACH_SIDE = 10;
 	private static final Map<Integer, String> YAHOO_RANGES = Map.of(1, "1d", 5, "1mo", 15, "1mo", 30, "1mo");
 	private static final String BROWSER_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
 			+ "(KHTML, like Gecko) Chrome/124.0 Safari/537.36";
@@ -101,7 +105,12 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 	@JsonIgnoreProperties(ignoreUnknown = true)
 	record NseLeg(Double lastPrice, Double change, Double pChange, Long openInterest,
 			Long changeinOpenInterest, Double impliedVolatility, Long totalTradedVolume,
-			Double buyPrice1, Double sellPrice1) {
+			Double buyPrice1, Double sellPrice1, String identifier) {
+	}
+
+	/** Intraday ticks of one contract: [epoch millis, price] pairs, oldest first (NSE's spelling). */
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	record NseContractChart(String identifier, List<List<Double>> grapthData) {
 	}
 
 	private record Cached<T>(T value, long fetchedAtNanos) {
@@ -129,6 +138,7 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 	private final Map<String, Cached<Quote>> quoteCache = new ConcurrentHashMap<>();
 	private final Map<String, Cached<OptionChain>> chainCache = new ConcurrentHashMap<>();
 	private final Map<String, Cached<List<Double>>> intradayCache = new ConcurrentHashMap<>();
+	private final Map<String, Cached<List<List<Double>>>> optionTickCache = new ConcurrentHashMap<>();
 	private volatile boolean nseWarmedUp;
 
 
@@ -211,6 +221,24 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 	@Override
 	public OptionChain bestNiftyStrike(String expiry, int timeframeMinutes) throws IOException {
 		OptionChain chain = getNiftyOptionChain(expiry);
+		OptionChain bearFiltered = filterBears(chain, timeframeMinutes);
+		return filterBulls(bearFiltered, timeframeMinutes);
+	}
+
+	/**
+	 * Keeps only the contracts near the money whose own live premium chart shows an ascending
+	 * continuous pattern (see {@link BullishPatternFilter#filterInAscendingContinuousPattern}).
+	 */
+	private OptionChain filterBulls(OptionChain chain, int timeframeMinutes) throws IOException {
+		return BullishPatternFilter.filterInAscendingContinuousPattern(chain, this, timeframeMinutes,
+				BULL_CHECK_STRIKES_EACH_SIDE);
+	}
+
+	/**
+	 * Removes the listings a bearish inverted cup and handle on Nifty's live chart rules out: runs
+	 * the pattern check, then drops the calls from the chain when the pattern is detected.
+	 */
+	private OptionChain filterBears(OptionChain chain, int timeframeMinutes) throws IOException {
 		InvertedCupAndHandleResult pattern = BearishPatternFilter.invertedCupAndHandleCheck("nifty", this,
 				timeframeMinutes);
 		return BearishPatternFilter.filterOutInvertedCupAndHandle(chain, pattern);
@@ -272,6 +300,69 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 				r.expiryDates() == null ? List.of() : r.expiryDates(), strikes);
 	}
 
+	@Override
+	public List<Double> getOptionIntradayCloses(String identifier, int timeframeMinutes) throws IOException {
+		if (identifier == null || identifier.isBlank()) {
+			throw new IllegalArgumentException("identifier is required");
+		}
+		if (!YAHOO_RANGES.containsKey(timeframeMinutes)) {
+			throw new IllegalArgumentException("Unsupported timeframe " + timeframeMinutes
+					+ " minutes; supported: " + new TreeSet<>(YAHOO_RANGES.keySet()));
+		}
+		String id = identifier.trim();
+
+		List<List<Double>> ticks = getOptionTicks(id);
+		// NSE timestamps are IST wall-clock time written as if UTC, so candle boundaries line up
+		// with the 09:15 open when taken straight from the epoch value.
+		long bucketMillis = timeframeMinutes * 60_000L;
+		List<Double> closes = new ArrayList<>();
+		long currentBucket = Long.MIN_VALUE;
+		for (List<Double> tick : ticks) {
+			if (tick == null || tick.size() < 2 || tick.get(0) == null || tick.get(1) == null) {
+				continue;
+			}
+			long bucket = Math.floorDiv(tick.get(0).longValue(), bucketMillis);
+			if (bucket != currentBucket) {
+				closes.add(tick.get(1));
+				currentBucket = bucket;
+			}
+			else {
+				closes.set(closes.size() - 1, tick.get(1));
+			}
+		}
+		return List.copyOf(closes);
+	}
+
+	/** Raw intraday ticks for one contract from NSE, cached briefly and shared by all timeframes. */
+	private List<List<Double>> getOptionTicks(String identifier) throws IOException {
+		Cached<List<List<Double>>> cached = optionTickCache.get(identifier);
+		if (cached != null && cached.isFresh(INTRADAY_TTL)) {
+			return cached.value();
+		}
+
+		NseContractChart chart;
+		try {
+			warmUpNse();
+			chart = nseGet(NseContractChart.class, "/api/chart-databyindex?index={id}", identifier);
+		}
+		catch (RestClientException e) {
+			// NSE session cookies expire; refresh them once and retry.
+			nseWarmedUp = false;
+			try {
+				warmUpNse();
+				chart = nseGet(NseContractChart.class, "/api/chart-databyindex?index={id}", identifier);
+			}
+			catch (RestClientException retryFailure) {
+				throw new IOException("NSE request failed: " + retryFailure.getMessage(), retryFailure);
+			}
+		}
+		if (chart == null || chart.grapthData() == null || chart.grapthData().isEmpty()) {
+			throw new IOException("NSE returned no intraday prices for " + identifier);
+		}
+		optionTickCache.put(identifier, new Cached<>(chart.grapthData(), System.nanoTime()));
+		return chart.grapthData();
+	}
+
 	private <T> T nseGet(Class<T> type, String uri, Object... vars) {
 		return nse.get()
 				.uri(uri, vars)
@@ -296,7 +387,7 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 		}
 		return new OptionLeg(orZero(leg.lastPrice()), orZero(leg.change()), round2(orZero(leg.pChange())),
 				orZero(leg.openInterest()), orZero(leg.changeinOpenInterest()), orZero(leg.impliedVolatility()),
-				orZero(leg.totalTradedVolume()), orZero(leg.buyPrice1()), orZero(leg.sellPrice1()));
+				orZero(leg.totalTradedVolume()), orZero(leg.buyPrice1()), orZero(leg.sellPrice1()), leg.identifier());
 	}
 
 	private static double orZero(Double v) {

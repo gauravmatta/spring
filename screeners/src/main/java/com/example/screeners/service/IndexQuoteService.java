@@ -6,6 +6,7 @@ import java.util.Map;
 
 import com.example.screeners.dtos.OptionChain;
 import com.example.screeners.util.BearishPatternFilter;
+import com.example.screeners.util.BullishPatternFilter;
 
 /**
  * Provides live quotes and option chains for the supported market indices.
@@ -41,6 +42,16 @@ public interface IndexQuoteService {
 	}
 
 	/**
+	 * Live candle closes of one option contract's premium for the current session (the latest
+	 * session when the market is closed), oldest first. The last value is the current candle's price.
+	 *
+	 * @param identifier       NSE contract identifier, as in {@link com.example.screeners.dtos.OptionLeg#identifier()}
+	 * @param timeframeMinutes candle size in minutes: 1, 5, 15 or 30
+	 * @throws IllegalArgumentException for a blank identifier or an unsupported candle size
+	 */
+	List<Double> getOptionIntradayCloses(String identifier, int timeframeMinutes) throws IOException;
+
+	/**
 	 * All Nifty option listings (every strike, calls and puts) for one expiry.
 	 *
 	 * @param expiry expiry in NSE format, e.g. {@code 08-Dec-2026}; null or blank for the nearest expiry
@@ -53,8 +64,10 @@ public interface IndexQuoteService {
 	}
 
 	/**
-	 * The Nifty option chain with the listings an inverted cup and handle on Nifty rules out
-	 * removed (see {@link BearishPatternFilter#filterOutInvertedCupAndHandle}).
+	 * The Nifty option chain filtered twice: first the listings an inverted cup and handle on Nifty
+	 * rules out are removed (see {@link BearishPatternFilter#filterOutInvertedCupAndHandle}), then only
+	 * the near-the-money contracts whose own premium chart shows an ascending continuous pattern are
+	 * kept (see {@link BullishPatternFilter#filterInAscendingContinuousPattern}).
 	 *
 	 * @param expiry           expiry in NSE format, e.g. {@code 08-Dec-2026}; null or blank for the nearest expiry
 	 * @param timeframeMinutes candle size of the live chart the pattern is checked on: 1, 5, 15 or 30

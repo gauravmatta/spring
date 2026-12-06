@@ -85,7 +85,6 @@ export default function NiftyStrikes() {
         Math.abs(s.strike - data.underlyingValue) < Math.abs(best.strike - data.underlyingValue) ? s : best,
       ).strike
     : null
-  const callsRemoved = strikes.length > 0 && strikes.every((s) => s.call === null)
   const chartLabel = `${checkedTimeframe ?? refreshMin}-minute`
 
   // Scroll the at-the-money strike into view on first load and when the expiry changes (the chain
@@ -138,11 +137,18 @@ export default function NiftyStrikes() {
 
       {data && (
         <>
-          <p className={callsRemoved ? 'banner warning' : 'banner info'}>
-            {callsRemoved
-              ? `Inverted cup and handle detected on Nifty's live ${chartLabel} chart — calls removed, showing puts only.`
-              : `No inverted cup and handle on Nifty's live ${chartLabel} chart — showing full chain.`}
+          <p className="banner info">
+            Showing near-the-money contracts whose live {chartLabel} premium chart has an ascending
+            continuous pattern. Calls are excluded when Nifty's {chartLabel} chart shows an inverted cup
+            and handle.
           </p>
+
+          {strikes.length === 0 && (
+            <p className="muted">
+              No contract within 10 strikes of the money shows an ascending continuous pattern on its{' '}
+              {chartLabel} chart right now.
+            </p>
+          )}
 
           <div className="chain-wrapper">
             <table className="chain">

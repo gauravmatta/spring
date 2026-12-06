@@ -95,7 +95,7 @@ class BearishPatternFilterTests {
 	}
 
 	private static OptionChain chain() {
-		OptionLeg leg = new OptionLeg(100, 0, 0, 0, 0, 0, 0, 0, 0);
+		OptionLeg leg = new OptionLeg(100, 0, 0, 0, 0, 0, 0, 0, 0, "ID");
 		return new OptionChain("NIFTY", "08-Dec-2026", 25700, "ts", List.of("08-Dec-2026"), List.of(
 				new OptionStrike(25600, leg, leg),
 				new OptionStrike(25700, leg, null),

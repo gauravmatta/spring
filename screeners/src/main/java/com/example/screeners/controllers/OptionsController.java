@@ -6,7 +6,11 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.IntStream;
 
+import com.example.screeners.dtos.AscendingContinuousPatternResult;
 import com.example.screeners.dtos.OptionChain;
+import com.example.screeners.dtos.OptionSide;
+import com.example.screeners.dtos.OptionStrike;
+import com.example.screeners.util.BullishPatternFilter;
 import com.example.screeners.service.IndexQuoteService;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -88,6 +92,41 @@ public class OptionsController {
 		catch (IOException | RuntimeException e) {
 			throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
 					"Could not build the best Nifty strikes: " + e.getMessage(), e);
+		}
+	}
+
+	/**
+	 * Checks one Nifty strike for an ascending continuous pattern on that contract's live premium chart.
+	 *
+	 * @param side      {@code CE} or {@code PE}
+	 * @param timeframe candle size in minutes
+	 */
+	@GetMapping("/nifty/strikes/{strike}/ascending-continuous")
+	public AscendingContinuousPatternResult ascendingContinuous(@PathVariable int strike,
+			@RequestParam String side, @RequestParam(required = false) String expiry,
+			@RequestParam(defaultValue = "5") int timeframe) {
+		if (!TIMEFRAMES.contains(timeframe)) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+					"timeframe must be one of " + new TreeSet<>(TIMEFRAMES) + " minutes");
+		}
+		OptionSide optionSide;
+		try {
+			optionSide = OptionSide.parse(side);
+		}
+		catch (IllegalArgumentException e) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e);
+		}
+		try {
+			OptionStrike found = quotes.getNiftyOptionChain(expiry).strikes().stream()
+					.filter(s -> s.strike() == strike)
+					.findFirst()
+					.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+							"No Nifty strike " + strike + " for this expiry"));
+			return BullishPatternFilter.ascendingContinuousPattern(found, optionSide, quotes, timeframe);
+		}
+		catch (IOException | IllegalArgumentException e) {
+			throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+					"Could not check strike " + strike + ": " + e.getMessage(), e);
 		}
 	}
 
