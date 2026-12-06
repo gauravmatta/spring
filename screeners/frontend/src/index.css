@@ -125,3 +125,73 @@ tr.atm {
 .error {
   color: #c0392b;
 }
+
+/* ---- Nifty Strikes page ---- */
+
+.strikes-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.strikes-toolbar select,
+.strikes-toolbar button {
+  padding: 4px 8px;
+  font-size: 0.95rem;
+}
+
+.small-text {
+  font-size: 0.85rem;
+}
+
+.banner {
+  padding: 10px 14px;
+  border-radius: 6px;
+  margin: 0 0 12px;
+}
+
+.banner.info {
+  background: #e8f1fb;
+  color: #1d4f85;
+}
+
+.banner.warning {
+  background: #fdecea;
+  color: #9b2c22;
+}
+
+.chain-wrapper {
+  max-height: 70vh;
+  overflow-y: auto;
+  background: #fff;
+  border-radius: 8px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+.chain th {
+  position: sticky;
+  top: 0;
+  background: #f0f3f6;
+  z-index: 1;
+}
+
+.chain .num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.chain .strike {
+  text-align: center;
+  font-weight: 700;
+  background: #f7f9fb;
+}
+
+.chain tr.atm .strike {
+  background: #ffe9a8;
+}
+
+.small-chg {
+  font-size: 0.8rem;
+}
