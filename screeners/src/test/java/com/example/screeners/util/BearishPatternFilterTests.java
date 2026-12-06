@@ -66,6 +66,18 @@ class BearishPatternFilterTests {
 		assertThat(BearishPatternFilter.invertedCupAndHandleCheck("nifty", closes).detected()).isFalse();
 	}
 
+	@Test
+	void rejectsRimsTooFarApartForIntraday() {
+		// Rims 1% apart (~256 points) are far beyond the 0.15% intraday rim tolerance.
+		List<Double> closes = new ArrayList<>();
+		for (int i = 0; i <= 40; i++) {
+			closes.add(25600 + 256.0 * i / 40 + 100 * Math.sin(Math.PI * i / 40));
+		}
+		closes.addAll(List.of(25866.0, 25876.0, 25886.0, 25870.0));
+
+		assertThat(BearishPatternFilter.invertedCupAndHandleCheck("nifty", closes).detected()).isFalse();
+	}
+
 	private static OptionChain chain() {
 		OptionLeg leg = new OptionLeg(100, 0, 0, 0, 0, 0, 0, 0, 0);
 		return new OptionChain("NIFTY", "08-Dec-2026", 25700, "ts", List.of("08-Dec-2026"), List.of(
