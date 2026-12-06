@@ -13,11 +13,11 @@ import org.junit.jupiter.api.Test;
 
 class BearishPatternFilterTests {
 
-	/** 40-bar rounded cup from 100 up to 110 and back down to 100. */
+	/** 40-minute rounded cup at Nifty scale: 25600 up to 25700 and back down to 25600. */
 	private static List<Double> cup() {
 		List<Double> closes = new ArrayList<>();
 		for (int i = 0; i <= 40; i++) {
-			closes.add(100 + 10 * Math.sin(Math.PI * i / 40));
+			closes.add(25600 + 100 * Math.sin(Math.PI * i / 40));
 		}
 		return closes;
 	}
@@ -25,22 +25,22 @@ class BearishPatternFilterTests {
 	@Test
 	void detectsPatternWithBreakdown() {
 		List<Double> closes = cup();
-		closes.addAll(List.of(101.0, 102.0, 103.0, 102.0, 101.0, 99.0)); // handle, then close below 100
+		closes.addAll(List.of(25610.0, 25620.0, 25630.0, 25620.0, 25610.0, 25590.0)); // handle, then close below 25600
 
 		InvertedCupAndHandleResult result = BearishPatternFilter.invertedCupAndHandleCheck("nifty", closes);
 
 		assertThat(result.detected()).isTrue();
 		assertThat(result.breakdownConfirmed()).isTrue();
-		assertThat(result.cupTop()).isEqualTo(110.0);
-		assertThat(result.rightRim()).isEqualTo(100.0, org.assertj.core.data.Offset.offset(1e-9));
-		assertThat(result.handleHigh()).isEqualTo(103.0);
-		assertThat(result.target()).isEqualTo(90.0);
+		assertThat(result.cupTop()).isEqualTo(25700.0);
+		assertThat(result.rightRim()).isEqualTo(25600.0, org.assertj.core.data.Offset.offset(1e-9));
+		assertThat(result.handleHigh()).isEqualTo(25630.0);
+		assertThat(result.target()).isEqualTo(25500.0);
 	}
 
 	@Test
 	void detectsFormingPatternWithoutBreakdown() {
 		List<Double> closes = cup();
-		closes.addAll(List.of(101.0, 102.0, 103.0, 102.5));
+		closes.addAll(List.of(25610.0, 25620.0, 25630.0, 25625.0));
 
 		InvertedCupAndHandleResult result = BearishPatternFilter.invertedCupAndHandleCheck("nifty", closes);
 
@@ -51,7 +51,7 @@ class BearishPatternFilterTests {
 	@Test
 	void rejectsHandleThatRetracesTooMuch() {
 		List<Double> closes = cup();
-		closes.addAll(List.of(103.0, 106.0, 108.0, 107.0)); // recovers 80% of the cup depth
+		closes.addAll(List.of(25630.0, 25660.0, 25680.0, 25670.0)); // recovers 80% of the cup depth
 
 		assertThat(BearishPatternFilter.invertedCupAndHandleCheck("nifty", closes).detected()).isFalse();
 	}
@@ -60,7 +60,7 @@ class BearishPatternFilterTests {
 	void rejectsSteadyUptrend() {
 		List<Double> closes = new ArrayList<>();
 		for (int i = 0; i < 60; i++) {
-			closes.add(100.0 + i);
+			closes.add(25600.0 + 2 * i);
 		}
 
 		assertThat(BearishPatternFilter.invertedCupAndHandleCheck("nifty", closes).detected()).isFalse();
@@ -77,7 +77,7 @@ class BearishPatternFilterTests {
 	@Test
 	void patternDetectedKeepsOnlyPuts() {
 		List<Double> closes = cup();
-		closes.addAll(List.of(101.0, 102.0, 103.0, 102.5));
+		closes.addAll(List.of(25610.0, 25620.0, 25630.0, 25625.0));
 		InvertedCupAndHandleResult pattern = BearishPatternFilter.invertedCupAndHandleCheck("nifty", closes);
 
 		OptionChain result = BearishPatternFilter.filterOutInvertedCupAndHandle(chain(), pattern);
@@ -102,7 +102,7 @@ class BearishPatternFilterTests {
 	@Test
 	void reportsNotEnoughHistory() {
 		InvertedCupAndHandleResult result = BearishPatternFilter.invertedCupAndHandleCheck("nifty",
-				List.of(100.0, 101.0));
+				List.of(25600.0, 25601.0));
 
 		assertThat(result.detected()).isFalse();
 		assertThat(result.message()).contains("Not enough price history");

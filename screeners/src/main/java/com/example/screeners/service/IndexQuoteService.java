@@ -27,11 +27,10 @@ public interface IndexQuoteService {
 	Quote getQuote(String yahooSymbol) throws IOException;
 
 	/**
-	 * Daily closing prices, oldest first.
-	 *
-	 * @param range Yahoo history range, e.g. {@code 3mo}, {@code 6mo}, {@code 1y}
+	 * Live 1-minute closing prices for the current session (the latest session when the market
+	 * is closed), oldest first. The last value is the current minute's price.
 	 */
-	List<Double> getDailyCloses(String yahooSymbol, String range) throws IOException;
+	List<Double> getIntradayCloses(String yahooSymbol) throws IOException;
 
 	/**
 	 * All Nifty option listings (every strike, calls and puts) for one expiry.

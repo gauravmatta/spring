@@ -13,19 +13,20 @@ import com.example.screeners.service.IndexQuoteService;
  */
 public final class BearishPatternFilter {
 
-	/** Daily history fetched for pattern checks (~125 trading days). */
-	static final String HISTORY_RANGE = "6mo";
+	// Thresholds are sized for live 1-minute bars, so one bar is one minute of the session.
 
+	/** The cup spans 20 minutes to 2 hours. */
 	static final int MIN_CUP_BARS = 20;
-	static final int MAX_CUP_BARS = 100;
+	static final int MAX_CUP_BARS = 120;
+	/** The handle spans 3 to 30 minutes. */
 	static final int MIN_HANDLE_BARS = 3;
-	static final int MAX_HANDLE_BARS = 20;
-	/** Left and right rims must be within 5% of each other. */
-	static final double RIM_TOLERANCE = 0.05;
-	/** Closes inside the cup, and in the handle before the latest close, may dip at most 1% below the rims. */
-	static final double SUPPORT_TOLERANCE = 0.01;
-	/** The cup top must be at least 3% above the rims. */
-	static final double MIN_CUP_DEPTH = 0.03;
+	static final int MAX_HANDLE_BARS = 30;
+	/** Left and right rims must be within 0.15% of each other (~40 Nifty points). */
+	static final double RIM_TOLERANCE = 0.0015;
+	/** Closes inside the cup, and in the handle before the latest close, may dip at most 0.05% below the rims. */
+	static final double SUPPORT_TOLERANCE = 0.0005;
+	/** The cup top must be at least 0.2% above the rims (~50 Nifty points). */
+	static final double MIN_CUP_DEPTH = 0.002;
 	/** The handle may rally back at most half of the cup depth. */
 	static final double MAX_HANDLE_RETRACE = 0.5;
 	/** The cup top must sit in the middle half of the cup, which keeps the cup rounded. */
@@ -70,12 +71,12 @@ public final class BearishPatternFilter {
 	}
 
 	/**
-	 * Checks an index's recent daily closes for an inverted cup and handle.
+	 * Checks an index's live 1-minute prices for the current session for an inverted cup and handle.
 	 *
 	 * @param index  index key: {@code nifty}, {@code banknifty} or {@code sensex}
-	 * @param quotes service used to fetch the index's price history
+	 * @param quotes service used to fetch the index's live prices
 	 * @throws IllegalArgumentException if the index is unknown
-	 * @throws IOException              if the price history can't be fetched
+	 * @throws IOException              if the live prices can't be fetched
 	 */
 	public static InvertedCupAndHandleResult invertedCupAndHandleCheck(String index, IndexQuoteService quotes)
 			throws IOException {
@@ -84,11 +85,11 @@ public final class BearishPatternFilter {
 		if (meta == null) {
 			throw new IllegalArgumentException("Unknown index: " + index);
 		}
-		return invertedCupAndHandleCheck(key, quotes.getDailyCloses(meta.yahooSymbol(), HISTORY_RANGE));
+		return invertedCupAndHandleCheck(key, quotes.getIntradayCloses(meta.yahooSymbol()));
 	}
 
 	/**
-	 * Checks daily closes (oldest first) for an inverted cup and handle.
+	 * Checks 1-minute closes (oldest first) for an inverted cup and handle.
 	 *
 	 * The pattern is a rounded rally and decline (the inverted cup) whose two ends, the rims,
 	 * sit at about the same level. It is followed by a small rally (the handle) that recovers

@@ -39,7 +39,8 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 
 	private static final Duration QUOTE_TTL = Duration.ofSeconds(5);
 	private static final Duration CHAIN_TTL = Duration.ofSeconds(30);
-	private static final Duration HISTORY_TTL = Duration.ofSeconds(60);
+	/** Short enough that each 1-minute bar is picked up; the frontend refreshes at most once a minute. */
+	private static final Duration INTRADAY_TTL = Duration.ofSeconds(30);
 	private static final String BROWSER_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
 			+ "(KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 	private static final String NSE_BASE = "https://www.nseindia.com";
@@ -120,7 +121,7 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 
 	private final Map<String, Cached<Quote>> quoteCache = new ConcurrentHashMap<>();
 	private final Map<String, Cached<OptionChain>> chainCache = new ConcurrentHashMap<>();
-	private final Map<String, Cached<List<Double>>> historyCache = new ConcurrentHashMap<>();
+	private final Map<String, Cached<List<Double>>> intradayCache = new ConcurrentHashMap<>();
 	private volatile boolean nseWarmedUp;
 
 
@@ -158,33 +159,32 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 
 
 	@Override
-	public List<Double> getDailyCloses(String yahooSymbol, String range) throws IOException {
-		String cacheKey = yahooSymbol + "|" + range;
-		Cached<List<Double>> cached = historyCache.get(cacheKey);
-		if (cached != null && cached.isFresh(HISTORY_TTL)) {
+	public List<Double> getIntradayCloses(String yahooSymbol) throws IOException {
+		Cached<List<Double>> cached = intradayCache.get(yahooSymbol);
+		if (cached != null && cached.isFresh(INTRADAY_TTL)) {
 			return cached.value();
 		}
 
 		ChartResponse body = yahoo.get()
-				.uri("/v8/finance/chart/{symbol}?interval=1d&range={range}", yahooSymbol, range)
+				.uri("/v8/finance/chart/{symbol}?interval=1m&range=1d", yahooSymbol)
 				.retrieve()
 				.body(ChartResponse.class);
 
 		if (body == null || body.chart() == null || body.chart().result() == null
 				|| body.chart().result().isEmpty()) {
-			throw new IOException("No price history returned by Yahoo for " + yahooSymbol);
+			throw new IOException("No intraday prices returned by Yahoo for " + yahooSymbol);
 		}
 		Indicators indicators = body.chart().result().get(0).indicators();
 		if (indicators == null || indicators.quote() == null || indicators.quote().isEmpty()
 				|| indicators.quote().get(0).close() == null) {
-			throw new IOException("No closing prices returned by Yahoo for " + yahooSymbol);
+			throw new IOException("No intraday closing prices returned by Yahoo for " + yahooSymbol);
 		}
 
-		// Yahoo uses null for days without a close (e.g. holidays); drop them.
+		// Yahoo uses null for minutes without a trade; drop them.
 		List<Double> closes = indicators.quote().get(0).close().stream()
 				.filter(Objects::nonNull)
 				.toList();
-		historyCache.put(cacheKey, new Cached<>(closes, System.nanoTime()));
+		intradayCache.put(yahooSymbol, new Cached<>(closes, System.nanoTime()));
 		return closes;
 	}
 

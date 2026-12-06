@@ -1,7 +1,7 @@
 package com.example.screeners.dtos;
 
 /**
- * Outcome of an inverted cup and handle check on an index's daily closes.
+ * Outcome of an inverted cup and handle check on an index's live 1-minute prices.
  *
  * @param detected           whether the pattern was found
  * @param breakdownConfirmed whether the latest close is below the right rim (the pattern's support line)
