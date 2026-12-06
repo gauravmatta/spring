@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import RefreshSelect from '../components/RefreshSelect.jsx'
 
 const fmt = (n, digits = 2) =>
   Number(n).toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits })
@@ -24,37 +25,51 @@ function Ltp({ leg }) {
 }
 
 export default function NiftyStrikes() {
+  const [refreshMin, setRefreshMin] = useState(1)
   const [expiry, setExpiry] = useState('')
   const [reload, setReload] = useState(0)
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [lastUpdated, setLastUpdated] = useState(null)
   const atmRef = useRef(null)
+  const scrolledForExpiry = useRef(null)
 
+  // Fetch now, then again every `refreshMin` minutes. Changing the expiry, the interval or
+  // pressing Refresh restarts the cycle. The previous data stays on screen while reloading.
   useEffect(() => {
     const controller = new AbortController()
-    setLoading(true)
-    setError(null)
-
     const url = expiry
       ? `/api/options/nifty/best?expiry=${encodeURIComponent(expiry)}`
       : '/api/options/nifty/best'
 
-    fetch(url, { signal: controller.signal })
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
-        return res.json()
-      })
-      .then(setData)
-      .catch((err) => {
-        if (err.name !== 'AbortError') setError(err.message)
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false)
-      })
+    const load = () => {
+      setLoading(true)
+      fetch(url, { signal: controller.signal })
+        .then((res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`)
+          return res.json()
+        })
+        .then((json) => {
+          setData(json)
+          setError(null)
+          setLastUpdated(new Date())
+        })
+        .catch((err) => {
+          if (err.name !== 'AbortError') setError(err.message)
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLoading(false)
+        })
+    }
 
-    return () => controller.abort()
-  }, [expiry, reload])
+    load()
+    const timer = setInterval(load, refreshMin * 60 * 1000)
+    return () => {
+      controller.abort()
+      clearInterval(timer)
+    }
+  }, [expiry, refreshMin, reload])
 
   const strikes = data?.strikes ?? []
   const atmStrike = strikes.length
@@ -64,13 +79,18 @@ export default function NiftyStrikes() {
     : null
   const callsRemoved = strikes.length > 0 && strikes.every((s) => s.call === null)
 
-  // Scroll the at-the-money strike into view when new data arrives (the chain has ~130 rows).
+  // Scroll the at-the-money strike into view on first load and when the expiry changes (the chain
+  // has ~130 rows). Auto-refreshes don't scroll, so the view stays where the user left it.
   useEffect(() => {
-    atmRef.current?.scrollIntoView({ block: 'center' })
+    if (data && scrolledForExpiry.current !== data.expiry) {
+      atmRef.current?.scrollIntoView({ block: 'center' })
+      scrolledForExpiry.current = data.expiry
+    }
   }, [data])
 
   return (
     <main className="page">
+      <RefreshSelect value={refreshMin} onChange={setRefreshMin} />
       <h1 className="page-title">Nifty Strikes</h1>
 
       <div className="strikes-toolbar">
@@ -79,7 +99,10 @@ export default function NiftyStrikes() {
             <span>
               Nifty <strong>{fmt(data.underlyingValue)}</strong>
             </span>
-            <span className="muted small-text">As of {data.timestamp}</span>
+            <span className="muted small-text">
+              NSE data as of {data.timestamp}
+              {lastUpdated && ` · checked ${lastUpdated.toLocaleTimeString('en-IN')}`}
+            </span>
           </>
         )}
         <label>
@@ -108,8 +131,8 @@ export default function NiftyStrikes() {
         <>
           <p className={callsRemoved ? 'banner warning' : 'banner info'}>
             {callsRemoved
-              ? 'Inverted cup and handle detected on Nifty — calls removed, showing puts only.'
-              : 'No inverted cup and handle on Nifty — showing full chain.'}
+              ? "Inverted cup and handle detected on Nifty's live 1-minute chart — calls removed, showing puts only."
+              : "No inverted cup and handle on Nifty's live 1-minute chart — showing full chain."}
           </p>
 
           <div className="chain-wrapper">
