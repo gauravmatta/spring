@@ -139,13 +139,13 @@ export default function NiftyStrikes() {
         <>
           <p className="banner info">
             Showing near-the-money contracts whose live {chartLabel} premium chart has an ascending
-            continuous pattern. Calls are excluded when Nifty's {chartLabel} chart shows an inverted cup
+            continuous triangle pattern. Calls are excluded when Nifty's {chartLabel} chart shows an inverted cup
             and handle.
           </p>
 
           {strikes.length === 0 && (
             <p className="muted">
-              No contract within 10 strikes of the money shows an ascending continuous pattern on its{' '}
+              No contract within 10 strikes of the money shows an ascending continuous triangle pattern on its{' '}
               {chartLabel} chart right now.
             </p>
           )}
