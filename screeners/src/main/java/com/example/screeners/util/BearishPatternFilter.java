@@ -13,20 +13,26 @@ import com.example.screeners.service.IndexQuoteService;
  */
 public final class BearishPatternFilter {
 
-	// Thresholds are sized for live 1-minute bars, so one bar is one minute of the session.
+	// Bar counts apply to any candle size: on the 5-minute chart a 20-bar cup lasts 100 minutes.
 
-	/** The cup spans 20 minutes to 2 hours. */
+	/** The cup spans 20 to 120 candles. */
 	static final int MIN_CUP_BARS = 20;
 	static final int MAX_CUP_BARS = 120;
-	/** The handle spans 3 to 30 minutes. */
+	/** The handle spans 3 to 30 candles. */
 	static final int MIN_HANDLE_BARS = 3;
 	static final int MAX_HANDLE_BARS = 30;
+
+	// Price limits below are for the 1-minute chart and grow with the square root of the candle
+	// size (price moves scale roughly that way), e.g. 2.2x on the 5-minute chart.
+
 	/** Left and right rims must be within 0.15% of each other (~40 Nifty points). */
 	static final double RIM_TOLERANCE = 0.0015;
 	/** Closes inside the cup, and in the handle before the latest close, may dip at most 0.05% below the rims. */
 	static final double SUPPORT_TOLERANCE = 0.0005;
 	/** The cup top must be at least 0.2% above the rims (~50 Nifty points). */
 	static final double MIN_CUP_DEPTH = 0.002;
+
+	// Ratios that don't depend on the candle size.
 	/** The handle may rally back at most half of the cup depth. */
 	static final double MAX_HANDLE_RETRACE = 0.5;
 	/** The cup top must sit in the middle half of the cup, which keeps the cup rounded. */
@@ -71,25 +77,38 @@ public final class BearishPatternFilter {
 	}
 
 	/**
-	 * Checks an index's live 1-minute prices for the current session for an inverted cup and handle.
+	 * Checks an index's live chart for an inverted cup and handle.
 	 *
-	 * @param index  index key: {@code nifty}, {@code banknifty} or {@code sensex}
-	 * @param quotes service used to fetch the index's live prices
-	 * @throws IllegalArgumentException if the index is unknown
+	 * @param index            index key: {@code nifty}, {@code banknifty} or {@code sensex}
+	 * @param quotes           service used to fetch the index's live prices
+	 * @param timeframeMinutes candle size of the chart to check: 1, 5, 15 or 30
+	 * @throws IllegalArgumentException if the index or the timeframe is not supported
 	 * @throws IOException              if the live prices can't be fetched
 	 */
-	public static InvertedCupAndHandleResult invertedCupAndHandleCheck(String index, IndexQuoteService quotes)
-			throws IOException {
+	public static InvertedCupAndHandleResult invertedCupAndHandleCheck(String index, IndexQuoteService quotes,
+			int timeframeMinutes) throws IOException {
 		String key = index == null ? "" : index.toLowerCase();
 		IndexQuoteService.Index meta = IndexQuoteService.INDICES.get(key);
 		if (meta == null) {
 			throw new IllegalArgumentException("Unknown index: " + index);
 		}
-		return invertedCupAndHandleCheck(key, quotes.getIntradayCloses(meta.yahooSymbol()));
+		return invertedCupAndHandleCheck(key, quotes.getIntradayCloses(meta.yahooSymbol(), timeframeMinutes),
+				timeframeMinutes);
+	}
+
+	/** {@link #invertedCupAndHandleCheck(String, IndexQuoteService, int)} on the 1-minute chart. */
+	public static InvertedCupAndHandleResult invertedCupAndHandleCheck(String index, IndexQuoteService quotes)
+			throws IOException {
+		return invertedCupAndHandleCheck(index, quotes, 1);
+	}
+
+	/** {@link #invertedCupAndHandleCheck(String, List, int)} for 1-minute closes. */
+	public static InvertedCupAndHandleResult invertedCupAndHandleCheck(String index, List<Double> closes) {
+		return invertedCupAndHandleCheck(index, closes, 1);
 	}
 
 	/**
-	 * Checks 1-minute closes (oldest first) for an inverted cup and handle.
+	 * Checks candle closes (oldest first) for an inverted cup and handle.
 	 *
 	 * The pattern is a rounded rally and decline (the inverted cup) whose two ends, the rims,
 	 * sit at about the same level. It is followed by a small rally (the handle) that recovers
@@ -97,14 +116,22 @@ public final class BearishPatternFilter {
 	 * confirms the breakdown.
 	 *
 	 * When several cups qualify, the deepest one is reported.
+	 *
+	 * @param timeframeMinutes candle size of {@code closes}; scales the price limits
 	 */
-	public static InvertedCupAndHandleResult invertedCupAndHandleCheck(String index, List<Double> closes) {
+	public static InvertedCupAndHandleResult invertedCupAndHandleCheck(String index, List<Double> closes,
+			int timeframeMinutes) {
 		int n = closes == null ? 0 : closes.size();
 		double lastClose = n == 0 ? 0 : closes.get(n - 1);
 		if (n < MIN_CUP_BARS + MIN_HANDLE_BARS + 1) {
 			return InvertedCupAndHandleResult.notDetected(index, lastClose,
 					"Not enough price history: " + n + " closes");
 		}
+
+		double scale = Math.sqrt(Math.max(1, timeframeMinutes));
+		double rimTolerance = RIM_TOLERANCE * scale;
+		double supportTolerance = SUPPORT_TOLERANCE * scale;
+		double minCupDepth = MIN_CUP_DEPTH * scale;
 
 		InvertedCupAndHandleResult best = null;
 		double bestDepth = 0;
@@ -114,14 +141,14 @@ public final class BearishPatternFilter {
 			double rightRim = closes.get(r);
 			double handleHigh = max(closes, r + 1, n - 1);
 			// The handle must hold above support; only the latest close may break below it.
-			if (min(closes, r + 1, n - 2) < rightRim * (1 - SUPPORT_TOLERANCE)) {
+			if (min(closes, r + 1, n - 2) < rightRim * (1 - supportTolerance)) {
 				continue;
 			}
 
 			for (int l = r - MIN_CUP_BARS; l >= Math.max(0, r - MAX_CUP_BARS); l--) {
 				double leftRim = closes.get(l);
 				double lowerRim = Math.min(leftRim, rightRim);
-				if (Math.abs(leftRim - rightRim) / Math.max(leftRim, rightRim) > RIM_TOLERANCE) {
+				if (Math.abs(leftRim - rightRim) / Math.max(leftRim, rightRim) > rimTolerance) {
 					continue;
 				}
 
@@ -133,11 +160,11 @@ public final class BearishPatternFilter {
 				}
 
 				double depth = cupTop - (leftRim + rightRim) / 2;
-				if (depth / cupTop < MIN_CUP_DEPTH) {
+				if (depth / cupTop < minCupDepth) {
 					continue;
 				}
 				// The rims must be the cup's lows: nothing inside it closes noticeably below them.
-				if (min(closes, l, r) < lowerRim * (1 - SUPPORT_TOLERANCE)) {
+				if (min(closes, l, r) < lowerRim * (1 - supportTolerance)) {
 					continue;
 				}
 				// The handle must rally above the right rim, but recover no more than half the depth.

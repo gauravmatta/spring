@@ -9,6 +9,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 
 import com.example.screeners.dtos.InvertedCupAndHandleResult;
@@ -39,8 +40,14 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 
 	private static final Duration QUOTE_TTL = Duration.ofSeconds(5);
 	private static final Duration CHAIN_TTL = Duration.ofSeconds(30);
-	/** Short enough that each 1-minute bar is picked up; the frontend refreshes at most once a minute. */
+	/** Short enough that each new bar is picked up; the frontend refreshes at most once a minute. */
 	private static final Duration INTRADAY_TTL = Duration.ofSeconds(30);
+	/**
+	 * Candle sizes (minutes) Yahoo serves, with the history range fetched for each. 1-minute data is
+	 * only available for a few days, so one session is used; longer candles need about a month to
+	 * have enough bars for a cup and handle.
+	 */
+	private static final Map<Integer, String> YAHOO_RANGES = Map.of(1, "1d", 5, "1mo", 15, "1mo", 30, "1mo");
 	private static final String BROWSER_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
 			+ "(KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 	private static final String NSE_BASE = "https://www.nseindia.com";
@@ -159,14 +166,22 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 
 
 	@Override
-	public List<Double> getIntradayCloses(String yahooSymbol) throws IOException {
-		Cached<List<Double>> cached = intradayCache.get(yahooSymbol);
+	public List<Double> getIntradayCloses(String yahooSymbol, int timeframeMinutes) throws IOException {
+		String range = YAHOO_RANGES.get(timeframeMinutes);
+		if (range == null) {
+			throw new IllegalArgumentException("Unsupported timeframe " + timeframeMinutes
+					+ " minutes; supported: " + new TreeSet<>(YAHOO_RANGES.keySet()));
+		}
+		String cacheKey = yahooSymbol + "|" + timeframeMinutes;
+		Cached<List<Double>> cached = intradayCache.get(cacheKey);
 		if (cached != null && cached.isFresh(INTRADAY_TTL)) {
 			return cached.value();
 		}
 
+		// Yahoo serves these candle sizes itself (interval=1m, 5m, 15m, 30m).
 		ChartResponse body = yahoo.get()
-				.uri("/v8/finance/chart/{symbol}?interval=1m&range=1d", yahooSymbol)
+				.uri("/v8/finance/chart/{symbol}?interval={interval}m&range={range}", yahooSymbol,
+						timeframeMinutes, range)
 				.retrieve()
 				.body(ChartResponse.class);
 
@@ -180,11 +195,11 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 			throw new IOException("No intraday closing prices returned by Yahoo for " + yahooSymbol);
 		}
 
-		// Yahoo uses null for minutes without a trade; drop them.
+		// Yahoo uses null for candles without a trade; drop them.
 		List<Double> closes = indicators.quote().get(0).close().stream()
 				.filter(Objects::nonNull)
 				.toList();
-		intradayCache.put(yahooSymbol, new Cached<>(closes, System.nanoTime()));
+		intradayCache.put(cacheKey, new Cached<>(closes, System.nanoTime()));
 		return closes;
 	}
 
@@ -194,9 +209,10 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 	}
 
 	@Override
-	public OptionChain bestNiftyStrike(String expiry) throws IOException {
+	public OptionChain bestNiftyStrike(String expiry, int timeframeMinutes) throws IOException {
 		OptionChain chain = getNiftyOptionChain(expiry);
-		InvertedCupAndHandleResult pattern = BearishPatternFilter.invertedCupAndHandleCheck("nifty", this);
+		InvertedCupAndHandleResult pattern = BearishPatternFilter.invertedCupAndHandleCheck("nifty", this,
+				timeframeMinutes);
 		return BearishPatternFilter.filterOutInvertedCupAndHandle(chain, pattern);
 	}
 

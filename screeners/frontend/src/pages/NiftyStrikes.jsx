@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import RefreshSelect from '../components/RefreshSelect.jsx'
 
+/** Candle sizes Yahoo serves for the pattern check; the backend accepts only these. */
+const TIMEFRAME_OPTIONS_MIN = [1, 5, 15, 30]
+
 const fmt = (n, digits = 2) =>
   Number(n).toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits })
 
@@ -32,16 +35,20 @@ export default function NiftyStrikes() {
   const [error, setError] = useState(null)
   const [loading, setLoading] = useState(true)
   const [lastUpdated, setLastUpdated] = useState(null)
+  // Timeframe the shown data was checked on; lags the dropdown until the new response arrives.
+  const [checkedTimeframe, setCheckedTimeframe] = useState(null)
   const atmRef = useRef(null)
   const scrolledForExpiry = useRef(null)
 
+  // The dropdown sets both the refresh interval and the chart the pattern is checked on: with
+  // 5 minutes the page reloads every 5 minutes and checks Nifty's 5-minute candles.
   // Fetch now, then again every `refreshMin` minutes. Changing the expiry, the interval or
   // pressing Refresh restarts the cycle. The previous data stays on screen while reloading.
   useEffect(() => {
     const controller = new AbortController()
-    const url = expiry
-      ? `/api/options/nifty/best?expiry=${encodeURIComponent(expiry)}`
-      : '/api/options/nifty/best'
+    const params = new URLSearchParams({ timeframe: String(refreshMin) })
+    if (expiry) params.set('expiry', expiry)
+    const url = `/api/options/nifty/best?${params}`
 
     const load = () => {
       setLoading(true)
@@ -52,6 +59,7 @@ export default function NiftyStrikes() {
         })
         .then((json) => {
           setData(json)
+          setCheckedTimeframe(refreshMin)
           setError(null)
           setLastUpdated(new Date())
         })
@@ -78,6 +86,7 @@ export default function NiftyStrikes() {
       ).strike
     : null
   const callsRemoved = strikes.length > 0 && strikes.every((s) => s.call === null)
+  const chartLabel = `${checkedTimeframe ?? refreshMin}-minute`
 
   // Scroll the at-the-money strike into view on first load and when the expiry changes (the chain
   // has ~130 rows). Auto-refreshes don't scroll, so the view stays where the user left it.
@@ -90,7 +99,7 @@ export default function NiftyStrikes() {
 
   return (
     <main className="page">
-      <RefreshSelect value={refreshMin} onChange={setRefreshMin} />
+      <RefreshSelect value={refreshMin} onChange={setRefreshMin} options={TIMEFRAME_OPTIONS_MIN} />
       <h1 className="page-title">Nifty Strikes</h1>
 
       <div className="strikes-toolbar">
@@ -131,8 +140,8 @@ export default function NiftyStrikes() {
         <>
           <p className={callsRemoved ? 'banner warning' : 'banner info'}>
             {callsRemoved
-              ? "Inverted cup and handle detected on Nifty's live 1-minute chart — calls removed, showing puts only."
-              : "No inverted cup and handle on Nifty's live 1-minute chart — showing full chain."}
+              ? `Inverted cup and handle detected on Nifty's live ${chartLabel} chart — calls removed, showing puts only.`
+              : `No inverted cup and handle on Nifty's live ${chartLabel} chart — showing full chain.`}
           </p>
 
           <div className="chain-wrapper">

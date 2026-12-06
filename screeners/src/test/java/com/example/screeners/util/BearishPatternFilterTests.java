@@ -78,6 +78,22 @@ class BearishPatternFilterTests {
 		assertThat(BearishPatternFilter.invertedCupAndHandleCheck("nifty", closes).detected()).isFalse();
 	}
 
+	@Test
+	void longerTimeframeAcceptsWiderSwings() {
+		// Rims 0.25% apart: too far apart on the 1-minute chart, within the 5-minute limit (0.15% x 2.24).
+		// The cup jumps straight up after the left rim so no other bar can stand in as a closer rim.
+		List<Double> closes = new ArrayList<>();
+		closes.add(25600.0);
+		for (int i = 1; i <= 40; i++) {
+			double price = 25600 + 64.0 * i / 40 + 250 * Math.sin(Math.PI * i / 40);
+			closes.add(i < 5 ? Math.max(price, 25780.0) : price);
+		}
+		closes.addAll(List.of(25690.0, 25710.0, 25730.0, 25715.0));
+
+		assertThat(BearishPatternFilter.invertedCupAndHandleCheck("nifty", closes, 1).detected()).isFalse();
+		assertThat(BearishPatternFilter.invertedCupAndHandleCheck("nifty", closes, 5).detected()).isTrue();
+	}
+
 	private static OptionChain chain() {
 		OptionLeg leg = new OptionLeg(100, 0, 0, 0, 0, 0, 0, 0, 0);
 		return new OptionChain("NIFTY", "08-Dec-2026", 25700, "ts", List.of("08-Dec-2026"), List.of(

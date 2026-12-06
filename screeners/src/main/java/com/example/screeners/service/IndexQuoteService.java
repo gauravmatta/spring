@@ -27,10 +27,18 @@ public interface IndexQuoteService {
 	Quote getQuote(String yahooSymbol) throws IOException;
 
 	/**
-	 * Live 1-minute closing prices for the current session (the latest session when the market
-	 * is closed), oldest first. The last value is the current minute's price.
+	 * Live closing prices of intraday candles, oldest first. The last value is the current,
+	 * still-forming candle's price. One session of data for 1-minute candles, about a month for longer ones.
+	 *
+	 * @param timeframeMinutes candle size in minutes: 1, 5, 15 or 30
+	 * @throws IllegalArgumentException for any other candle size
 	 */
-	List<Double> getIntradayCloses(String yahooSymbol) throws IOException;
+	List<Double> getIntradayCloses(String yahooSymbol, int timeframeMinutes) throws IOException;
+
+	/** {@link #getIntradayCloses(String, int)} with 1-minute candles. */
+	default List<Double> getIntradayCloses(String yahooSymbol) throws IOException {
+		return getIntradayCloses(yahooSymbol, 1);
+	}
 
 	/**
 	 * All Nifty option listings (every strike, calls and puts) for one expiry.
@@ -48,9 +56,15 @@ public interface IndexQuoteService {
 	 * The Nifty option chain with the listings an inverted cup and handle on Nifty rules out
 	 * removed (see {@link BearishPatternFilter#filterOutInvertedCupAndHandle}).
 	 *
-	 * @param expiry expiry in NSE format, e.g. {@code 08-Dec-2026}; null or blank for the nearest expiry
+	 * @param expiry           expiry in NSE format, e.g. {@code 08-Dec-2026}; null or blank for the nearest expiry
+	 * @param timeframeMinutes candle size of the live chart the pattern is checked on: 1, 5, 15 or 30
 	 */
-	OptionChain bestNiftyStrike(String expiry) throws IOException;
+	OptionChain bestNiftyStrike(String expiry, int timeframeMinutes) throws IOException;
+
+	/** {@link #bestNiftyStrike(String, int)} on the 1-minute chart. */
+	default OptionChain bestNiftyStrike(String expiry) throws IOException {
+		return bestNiftyStrike(expiry, 1);
+	}
 
 	/** {@link #bestNiftyStrike(String)} for the nearest expiry. */
 	default OptionChain bestNiftyStrike() throws IOException {

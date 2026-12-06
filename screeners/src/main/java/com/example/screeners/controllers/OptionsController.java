@@ -2,6 +2,8 @@ package com.example.screeners.controllers;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.IntStream;
 
 import com.example.screeners.dtos.OptionChain;
@@ -65,11 +67,23 @@ public class OptionsController {
 				q.dayHigh(), q.dayLow(), atm, strikes);
 	}
 
-	/** Nifty option listings that an inverted cup and handle on Nifty does not rule out. */
+	/** Candle sizes, in minutes, that the pattern check accepts; these match the frontend dropdown. */
+	private static final Set<Integer> TIMEFRAMES = Set.of(1, 5, 15, 30);
+
+	/**
+	 * Nifty option listings that an inverted cup and handle on Nifty's live chart does not rule out.
+	 *
+	 * @param timeframe candle size in minutes of the chart the pattern is checked on
+	 */
 	@GetMapping("/nifty/best")
-	public OptionChain bestNiftyStrike(@RequestParam(required = false) String expiry) {
+	public OptionChain bestNiftyStrike(@RequestParam(required = false) String expiry,
+			@RequestParam(defaultValue = "1") int timeframe) {
+		if (!TIMEFRAMES.contains(timeframe)) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+					"timeframe must be one of " + new TreeSet<>(TIMEFRAMES) + " minutes");
+		}
 		try {
-			return quotes.bestNiftyStrike(expiry);
+			return quotes.bestNiftyStrike(expiry, timeframe);
 		}
 		catch (IOException | RuntimeException e) {
 			throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
