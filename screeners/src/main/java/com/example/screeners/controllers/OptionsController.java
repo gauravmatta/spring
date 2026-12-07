@@ -5,7 +5,10 @@ import static com.example.screeners.constants.AppConstants.TIMEFRAMES;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 import java.util.TreeSet;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import com.example.screeners.constants.APIConstants;
@@ -26,12 +29,14 @@ import org.springframework.web.server.ResponseStatusException;
 /**
  * Serves live index data for the React UI. Spot price comes from Yahoo Finance.
  * Yahoo has no option chains for Indian indices, so strikes are derived from the
- * spot price and option premiums (LTP) are not available yet.
+ * spot price and option premiums (LTP) are taken from the NSE option chain. Sensex is a BSE
+ * index with no NSE chain, so its LTPs stay empty.
  */
 @RestController
 @RequestMapping(APIConstants.OPTIONS_BASE)
 public class OptionsController {
-	public record Strike(int strike, boolean atm) {
+	/** ceLtp / peLtp are null when the option price is unavailable. */
+	public record Strike(int strike, boolean atm, Double ceLtp, Double peLtp) {
 	}
 
 	public record IndexOptions(String index, String symbol, double spot, double change,
@@ -63,12 +68,33 @@ public class OptionsController {
 
 		int step = meta.strikeStep();
 		int atm = (int) (Math.round(q.price() / step) * step);
+		Map<Integer, OptionStrike> chain = loadChain(meta);
 		List<Strike> strikes = IntStream.rangeClosed(-STRIKES_EACH_SIDE, STRIKES_EACH_SIDE)
-				.mapToObj(i -> new Strike(atm + i * step, i == 0))
+				.mapToObj(i -> {
+					int strike = atm + i * step;
+					OptionStrike listing = chain.get(strike);
+					return new Strike(strike, i == 0,
+							listing == null || listing.call() == null ? null : listing.call().lastPrice(),
+							listing == null || listing.put() == null ? null : listing.put().lastPrice());
+				})
 				.toList();
 
 		return new IndexOptions(key, q.symbol(), q.price(), q.change(), q.changePercent(),
 				q.dayHigh(), q.dayLow(), atm, strikes);
+	}
+
+	/** NSE listings by strike for the index's nearest expiry; empty if NSE has none or is unreachable. */
+	private Map<Integer, OptionStrike> loadChain(IndexQuoteService.Index meta) {
+		if (meta.nseSymbol() == null) {
+			return Map.of();
+		}
+		try {
+			return quotes.getIndexOptionChain(meta.nseSymbol(), null).strikes().stream()
+					.collect(Collectors.toMap(OptionStrike::strike, Function.identity(), (a, b) -> a));
+		}
+		catch (IOException | RuntimeException e) {
+			return Map.of();
+		}
 	}
 
 	/**

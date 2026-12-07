@@ -13,7 +13,8 @@ import com.example.screeners.util.BullishPatternFilter;
  */
 public interface IndexQuoteService {
 
-	record Index(String yahooSymbol, int strikeStep) {
+	/** @param nseSymbol NSE option-chain symbol, or null when NSE has no option chain for the index (Sensex) */
+	record Index(String yahooSymbol, int strikeStep, String nseSymbol) {
 	}
 
 	record Quote(String symbol, double price, double change, double changePercent,
@@ -21,9 +22,9 @@ public interface IndexQuoteService {
 	}
 
 	Map<String, Index> INDICES = Map.of(
-			"nifty", new Index("^NSEI", 50),
-			"banknifty", new Index("^NSEBANK", 100),
-			"sensex", new Index("^BSESN", 100));
+			"nifty", new Index("^NSEI", 50, "NIFTY"),
+			"banknifty", new Index("^NSEBANK", 100, "BANKNIFTY"),
+			"sensex", new Index("^BSESN", 100, null));
 
 	Quote getQuote(String yahooSymbol) throws IOException;
 
@@ -50,6 +51,13 @@ public interface IndexQuoteService {
 	 * @throws IllegalArgumentException for a blank identifier or an unsupported candle size
 	 */
 	List<Double> getOptionIntradayCloses(String identifier, int timeframeMinutes) throws IOException;
+
+	/**
+	 * All option listings of an NSE index for one expiry (nearest when null or blank).
+	 *
+	 * @param nseSymbol NSE index symbol, e.g. {@code NIFTY} or {@code BANKNIFTY}
+	 */
+	OptionChain getIndexOptionChain(String nseSymbol, String expiry) throws IOException;
 
 	/**
 	 * All Nifty option listings (every strike, calls and puts) for one expiry.

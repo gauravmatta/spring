@@ -211,10 +211,15 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 	}
 
 	@Override
+	public OptionChain getIndexOptionChain(String nseSymbol, String expiry) throws IOException {
+		return getNseIndexOptionChain(nseSymbol, expiry);
+	}
+
+	@Override
 	public OptionChain bestNiftyStrike(String expiry, int timeframeMinutes) throws IOException {
 		OptionChain chain = getNiftyOptionChain(expiry);
-		OptionChain bearFiltered = filterBears(chain, timeframeMinutes);
-		return filterBulls(bearFiltered, timeframeMinutes);
+//		OptionChain bearFiltered = filterBears(chain, timeframeMinutes);
+		return filterBulls(chain, timeframeMinutes);
 	}
 
 	/**

@@ -65,8 +65,8 @@ export default function OptionsColumn({ indexKey, title, refreshMs }) {
                     {s.strike}
                     {s.atm && ' (ATM)'}
                   </td>
-                  <td className="muted">—</td>
-                  <td className="muted">—</td>
+                  <td className={s.ceLtp == null ? 'muted' : ''}>{s.ceLtp == null ? '—' : fmt(s.ceLtp)}</td>
+                  <td className={s.peLtp == null ? 'muted' : ''}>{s.peLtp == null ? '—' : fmt(s.peLtp)}</td>
                 </tr>
               ))}
             </tbody>
