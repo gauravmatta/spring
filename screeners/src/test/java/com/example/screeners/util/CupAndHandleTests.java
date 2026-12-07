@@ -7,7 +7,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.example.screeners.dtos.CupAndHandleResult;
-import com.example.screeners.dtos.InvertedCupAndHandleResult;
 import com.example.screeners.dtos.OptionChain;
 import com.example.screeners.dtos.OptionLeg;
 import com.example.screeners.dtos.OptionStrike;
@@ -130,12 +129,9 @@ class CupAndHandleTests {
 		return BullishPatternFilter.cupAndHandleCheck("nifty", closes);
 	}
 
-	private static final InvertedCupAndHandleResult NO_BEARISH =
-			InvertedCupAndHandleResult.notDetected("nifty", 100, "none");
-
 	@Test
 	void patternDetectedKeepsOnlyCalls() {
-		OptionChain result = BullishPatternFilter.filterOutCupAndHandle(chain(), detected(), NO_BEARISH);
+		OptionChain result = BullishPatternFilter.filterOutCupAndHandle(chain(), detected(), false);
 
 		assertThat(result.strikes()).extracting(OptionStrike::strike).containsExactly(25600, 25800);
 		assertThat(result.strikes()).allSatisfy(s -> {
@@ -151,15 +147,12 @@ class CupAndHandleTests {
 		OptionChain chain = chain();
 		CupAndHandleResult none = CupAndHandleResult.notDetected("nifty", 100, "none");
 
-		assertThat(BullishPatternFilter.filterOutCupAndHandle(chain, none, NO_BEARISH)).isSameAs(chain);
+		assertThat(BullishPatternFilter.filterOutCupAndHandle(chain, none, false)).isSameAs(chain);
 	}
 
 	@Test
 	void conflictingBearishPatternReturnsChainUnchanged() {
 		OptionChain chain = chain();
-		InvertedCupAndHandleResult bearish = new InvertedCupAndHandleResult("nifty", true, false,
-				0, 0, 0, 0, 0, 0, "detected");
-
-		assertThat(BullishPatternFilter.filterOutCupAndHandle(chain, detected(), bearish)).isSameAs(chain);
+		assertThat(BullishPatternFilter.filterOutCupAndHandle(chain, detected(), true)).isSameAs(chain);
 	}
 }

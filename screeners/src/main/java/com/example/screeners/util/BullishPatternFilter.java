@@ -24,7 +24,6 @@ import java.util.List;
 
 import com.example.screeners.dtos.AscendingContinuousPatternResult;
 import com.example.screeners.dtos.CupAndHandleResult;
-import com.example.screeners.dtos.InvertedCupAndHandleResult;
 import com.example.screeners.dtos.OptionChain;
 import com.example.screeners.dtos.OptionLeg;
 import com.example.screeners.dtos.OptionSide;
@@ -107,14 +106,14 @@ public final class BullishPatternFilter {
 	 *
 	 * The pattern is bullish, so when it is detected the put (PE) side of every strike is dropped and
 	 * only the calls remain. Strikes left with no listing are removed. The chain is returned unchanged
-	 * when the pattern is not detected, or when the opposite inverted cup and handle is detected too:
-	 * the two signals conflict, so neither side is ruled out.
+	 * when the pattern is not detected, or when a bearish pattern (inverted cup and handle, rounded
+	 * top) is detected on the same chart: the signals conflict, so neither side is ruled out.
 	 *
-	 * @param bearish the inverted cup and handle check on the same chart
+	 * @param bearishDetected whether any bearish pattern was detected on the same chart
 	 */
 	public static OptionChain filterOutCupAndHandle(OptionChain chain, CupAndHandleResult pattern,
-			InvertedCupAndHandleResult bearish) {
-		if (chain == null || pattern == null || !pattern.detected() || (bearish != null && bearish.detected())) {
+			boolean bearishDetected) {
+		if (chain == null || pattern == null || !pattern.detected() || bearishDetected) {
 			return chain;
 		}
 		List<OptionStrike> remaining = chain.strikes().stream()

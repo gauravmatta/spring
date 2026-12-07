@@ -77,4 +77,10 @@ public final class AppConstants {
 	/** The cup top must sit in the middle half of the cup, which keeps the cup rounded. */
 	public static final double TOP_POSITION_MIN = 0.25;
 	public static final double TOP_POSITION_MAX = 0.75;
+
+	// ---- Bearish pattern: rounded top ----
+	// Uses the cup bar counts, rim and depth limits above; it is the inverted cup without a handle.
+
+	/** At least 60% of the arc's candles must close in its upper half, which tells a rounded top from a sharp spike. */
+	public static final double ROUNDED_TOP_MIN_WIDTH = 0.6;
 }
