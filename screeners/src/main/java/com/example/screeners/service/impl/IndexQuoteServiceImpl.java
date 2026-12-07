@@ -21,6 +21,7 @@ import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 
 import com.example.screeners.constants.APIConstants;
+import com.example.screeners.dtos.CupAndHandleResult;
 import com.example.screeners.dtos.InvertedCupAndHandleResult;
 import com.example.screeners.dtos.OptionChain;
 import com.example.screeners.dtos.OptionLeg;
@@ -218,8 +219,23 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 	@Override
 	public OptionChain bestNiftyStrike(String expiry, int timeframeMinutes) throws IOException {
 		OptionChain chain = getNiftyOptionChain(expiry);
-		OptionChain bearFiltered = filterBears(chain, timeframeMinutes);
-		return filterBulls(bearFiltered, timeframeMinutes);
+		return filterBulls(filterByNiftyTrend(chain, timeframeMinutes), timeframeMinutes);
+	}
+
+	/**
+	 * Drops the side of the chain that Nifty's live chart rules out: the calls after an inverted cup
+	 * and handle (bearish), the puts after a cup and handle (bullish). Nothing is dropped when neither
+	 * pattern is found, or when both are found at once.
+	 */
+	private OptionChain filterByNiftyTrend(OptionChain chain, int timeframeMinutes) throws IOException {
+		InvertedCupAndHandleResult bearish = BearishPatternFilter.invertedCupAndHandleCheck("nifty", this,
+				timeframeMinutes);
+		CupAndHandleResult bullish = BullishPatternFilter.cupAndHandleCheck("nifty", this, timeframeMinutes);
+		if (bearish.detected() && bullish.detected()) {
+			return chain;
+		}
+		return BullishPatternFilter.filterOutCupAndHandle(
+				BearishPatternFilter.filterOutInvertedCupAndHandle(chain, bearish), bullish, bearish);
 	}
 
 	/**
@@ -229,16 +245,6 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 	private OptionChain filterBulls(OptionChain chain, int timeframeMinutes) throws IOException {
 		return BullishPatternFilter.filterAscendingContinuousTrianglePattern(chain, this, timeframeMinutes,
 				BULL_CHECK_STRIKES_EACH_SIDE);
-	}
-
-	/**
-	 * Removes the listings a bearish inverted cup and handle on Nifty's live chart rules out: runs
-	 * the pattern check, then drops the calls from the chain when the pattern is detected.
-	 */
-	private OptionChain filterBears(OptionChain chain, int timeframeMinutes) throws IOException {
-		InvertedCupAndHandleResult pattern = BearishPatternFilter.invertedCupAndHandleCheck("nifty", this,
-				timeframeMinutes);
-		return BearishPatternFilter.filterOutInvertedCupAndHandle(chain, pattern);
 	}
 
 	private OptionChain getNseIndexOptionChain(String nseSymbol, String expiry) throws IOException {

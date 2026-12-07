@@ -1,18 +1,30 @@
 package com.example.screeners.util;
 
+import static com.example.screeners.constants.AppConstants.MAX_CUP_BARS;
+import static com.example.screeners.constants.AppConstants.MAX_HANDLE_BARS;
+import static com.example.screeners.constants.AppConstants.MAX_HANDLE_RETRACE;
 import static com.example.screeners.constants.AppConstants.MAX_PATTERN_CANDLES;
 import static com.example.screeners.constants.AppConstants.MIN_CANDLES;
+import static com.example.screeners.constants.AppConstants.MIN_CUP_BARS;
+import static com.example.screeners.constants.AppConstants.MIN_CUP_DEPTH;
+import static com.example.screeners.constants.AppConstants.MIN_HANDLE_BARS;
 import static com.example.screeners.constants.AppConstants.MIN_HEIGHT;
 import static com.example.screeners.constants.AppConstants.MIN_LOW_RISE;
 import static com.example.screeners.constants.AppConstants.MIN_TOUCH_SPAN;
 import static com.example.screeners.constants.AppConstants.PIVOT_SPAN;
 import static com.example.screeners.constants.AppConstants.RESISTANCE_TOLERANCE;
+import static com.example.screeners.constants.AppConstants.RIM_TOLERANCE;
+import static com.example.screeners.constants.AppConstants.SUPPORT_TOLERANCE;
+import static com.example.screeners.constants.AppConstants.TOP_POSITION_MAX;
+import static com.example.screeners.constants.AppConstants.TOP_POSITION_MIN;
 
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
 import com.example.screeners.dtos.AscendingContinuousPatternResult;
+import com.example.screeners.dtos.CupAndHandleResult;
+import com.example.screeners.dtos.InvertedCupAndHandleResult;
 import com.example.screeners.dtos.OptionChain;
 import com.example.screeners.dtos.OptionLeg;
 import com.example.screeners.dtos.OptionSide;
@@ -88,6 +100,145 @@ public final class BullishPatternFilter {
 		}
 		return new OptionChain(chain.symbol(), chain.expiry(), chain.underlyingValue(), chain.timestamp(),
 				chain.expiryDates(), List.copyOf(remaining));
+	}
+
+	/**
+	 * Removes the option listings that a cup and handle on the underlying index rules out.
+	 *
+	 * The pattern is bullish, so when it is detected the put (PE) side of every strike is dropped and
+	 * only the calls remain. Strikes left with no listing are removed. The chain is returned unchanged
+	 * when the pattern is not detected, or when the opposite inverted cup and handle is detected too:
+	 * the two signals conflict, so neither side is ruled out.
+	 *
+	 * @param bearish the inverted cup and handle check on the same chart
+	 */
+	public static OptionChain filterOutCupAndHandle(OptionChain chain, CupAndHandleResult pattern,
+			InvertedCupAndHandleResult bearish) {
+		if (chain == null || pattern == null || !pattern.detected() || (bearish != null && bearish.detected())) {
+			return chain;
+		}
+		List<OptionStrike> remaining = chain.strikes().stream()
+				.filter(strike -> strike.call() != null)
+				.map(strike -> new OptionStrike(strike.strike(), strike.call(), null))
+				.toList();
+		return new OptionChain(chain.symbol(), chain.expiry(), chain.underlyingValue(), chain.timestamp(),
+				chain.expiryDates(), remaining);
+	}
+
+	/**
+	 * Checks an index's live chart for a cup and handle.
+	 *
+	 * @param index            index key: {@code nifty}, {@code banknifty} or {@code sensex}
+	 * @param quotes           service used to fetch the index's live prices
+	 * @param timeframeMinutes candle size of the chart to check: 1, 5, 15 or 30
+	 * @throws IllegalArgumentException if the index or the timeframe is not supported
+	 * @throws IOException              if the live prices can't be fetched
+	 */
+	public static CupAndHandleResult cupAndHandleCheck(String index, IndexQuoteService quotes,
+			int timeframeMinutes) throws IOException {
+		String key = index == null ? "" : index.toLowerCase();
+		IndexQuoteService.Index meta = IndexQuoteService.INDICES.get(key);
+		if (meta == null) {
+			throw new IllegalArgumentException("Unknown index: " + index);
+		}
+		return cupAndHandleCheck(key, quotes.getIntradayCloses(meta.yahooSymbol(), timeframeMinutes),
+				timeframeMinutes);
+	}
+
+	/** {@link #cupAndHandleCheck(String, List, int)} for 1-minute closes. */
+	public static CupAndHandleResult cupAndHandleCheck(String index, List<Double> closes) {
+		return cupAndHandleCheck(index, closes, 1);
+	}
+
+	/**
+	 * Checks candle closes (oldest first) for a cup and handle, the mirror image of
+	 * {@link BearishPatternFilter#invertedCupAndHandleCheck(String, List, int)}.
+	 *
+	 * The pattern is a rounded decline and recovery (the cup) whose two ends, the rims, sit at about the
+	 * same level. It is followed by a small dip (the handle) that gives back at most half of the cup's
+	 * depth. The rim level is the resistance line: a close above it confirms the breakout.
+	 *
+	 * When several cups qualify, the deepest one is reported.
+	 *
+	 * @param timeframeMinutes candle size of {@code closes}; scales the price limits
+	 */
+	public static CupAndHandleResult cupAndHandleCheck(String index, List<Double> closes, int timeframeMinutes) {
+		int n = closes == null ? 0 : closes.size();
+		double lastClose = n == 0 ? 0 : closes.get(n - 1);
+		if (n < MIN_CUP_BARS + MIN_HANDLE_BARS + 1) {
+			return CupAndHandleResult.notDetected(index, lastClose, "Not enough price history: " + n + " closes");
+		}
+
+		double scale = Math.sqrt(Math.max(1, timeframeMinutes));
+		double rimTolerance = RIM_TOLERANCE * scale;
+		double resistanceTolerance = SUPPORT_TOLERANCE * scale;
+		double minCupDepth = MIN_CUP_DEPTH * scale;
+
+		CupAndHandleResult best = null;
+		double bestDepth = 0;
+
+		// The handle runs from just after the right rim to the latest close.
+		for (int r = n - 1 - MIN_HANDLE_BARS; r >= Math.max(MIN_CUP_BARS, n - 1 - MAX_HANDLE_BARS); r--) {
+			double rightRim = closes.get(r);
+			double handleLow = extreme(closes, r + 1, n - 1, false);
+			// The handle must stay below resistance; only the latest close may break out above it.
+			if (extreme(closes, r + 1, n - 2, true) > rightRim * (1 + resistanceTolerance)) {
+				continue;
+			}
+
+			for (int l = r - MIN_CUP_BARS; l >= Math.max(0, r - MAX_CUP_BARS); l--) {
+				double leftRim = closes.get(l);
+				double higherRim = Math.max(leftRim, rightRim);
+				if (Math.abs(leftRim - rightRim) / higherRim > rimTolerance) {
+					continue;
+				}
+
+				int bottom = indexOfExtreme(closes, l, r, false);
+				double cupBottom = closes.get(bottom);
+				double position = (double) (bottom - l) / (r - l);
+				if (position < TOP_POSITION_MIN || position > TOP_POSITION_MAX) {
+					continue;
+				}
+
+				double depth = (leftRim + rightRim) / 2 - cupBottom;
+				if (depth / higherRim < minCupDepth) {
+					continue;
+				}
+				// The rims must be the cup's highs: nothing inside it closes noticeably above them.
+				if (extreme(closes, l, r, true) > higherRim * (1 + resistanceTolerance)) {
+					continue;
+				}
+				// The handle must dip below the right rim, but give back no more than half the depth.
+				if (handleLow >= rightRim || rightRim - handleLow > MAX_HANDLE_RETRACE * depth) {
+					continue;
+				}
+
+				if (depth > bestDepth) {
+					bestDepth = depth;
+					boolean breakout = lastClose > rightRim;
+					best = new CupAndHandleResult(index, true, breakout, leftRim, cupBottom, rightRim,
+							handleLow, round2(rightRim + depth), lastClose,
+							breakout ? "Cup and handle with breakout above resistance"
+									: "Cup and handle forming; no breakout above resistance yet");
+				}
+			}
+		}
+
+		return best != null ? best : CupAndHandleResult.notDetected(index, lastClose, "No cup and handle found");
+	}
+
+	private static int indexOfExtreme(List<Double> values, int from, int to, boolean highest) {
+		int best = from;
+		for (int i = from + 1; i <= to; i++) {
+			if (highest ? values.get(i) > values.get(best) : values.get(i) < values.get(best)) {
+				best = i;
+			}
+		}
+		return best;
+	}
+
+	private static double extreme(List<Double> values, int from, int to, boolean highest) {
+		return values.get(indexOfExtreme(values, from, to, highest));
 	}
 
 	/**
