@@ -6,6 +6,10 @@ import static com.example.screeners.constants.AppConstants.MAX_HANDLE_RETRACE;
 import static com.example.screeners.constants.AppConstants.MIN_CUP_BARS;
 import static com.example.screeners.constants.AppConstants.MIN_CUP_DEPTH;
 import static com.example.screeners.constants.AppConstants.MIN_HANDLE_BARS;
+import static com.example.screeners.constants.AppConstants.RECT_MAX_HEIGHT;
+import static com.example.screeners.constants.AppConstants.RECT_MIN_TOUCHES;
+import static com.example.screeners.constants.AppConstants.RECT_MIN_TOUCH_GAP;
+import static com.example.screeners.constants.AppConstants.RECT_TOUCH_BAND;
 import static com.example.screeners.constants.AppConstants.RIM_TOLERANCE;
 import static com.example.screeners.constants.AppConstants.ROUNDED_TOP_MIN_WIDTH;
 import static com.example.screeners.constants.AppConstants.SUPPORT_TOLERANCE;
@@ -15,6 +19,7 @@ import static com.example.screeners.constants.AppConstants.TOP_POSITION_MIN;
 import java.io.IOException;
 import java.util.List;
 
+import com.example.screeners.dtos.BearishRectangleResult;
 import com.example.screeners.dtos.InvertedCupAndHandleResult;
 import com.example.screeners.dtos.OptionChain;
 import com.example.screeners.dtos.OptionStrike;
@@ -69,6 +74,23 @@ public final class BearishPatternFilter {
 	 * and only the puts remain. The chain is returned unchanged when the pattern is not detected.
 	 */
 	public static OptionChain filterOutRoundedTop(OptionChain chain, RoundedTopResult pattern) {
+		if (chain == null || pattern == null || !pattern.detected()) {
+			return chain;
+		}
+		List<OptionStrike> remaining = chain.strikes().stream()
+				.filter(strike -> strike.put() != null)
+				.map(strike -> new OptionStrike(strike.strike(), null, strike.put()))
+				.toList();
+		return new OptionChain(chain.symbol(), chain.expiry(), chain.underlyingValue(), chain.timestamp(),
+				chain.expiryDates(), remaining);
+	}
+
+	/**
+	 * Removes the option listings that a bearish rectangle on the underlying index rules out. Like the
+	 * other bearish patterns it drops the call (CE) side of every strike when detected, leaving only
+	 * the puts. The chain is returned unchanged when the pattern is not detected.
+	 */
+	public static OptionChain filterOutBearishRectangle(OptionChain chain, BearishRectangleResult pattern) {
 		if (chain == null || pattern == null || !pattern.detected()) {
 			return chain;
 		}
@@ -185,6 +207,106 @@ public final class BearishPatternFilter {
 		}
 
 		return best != null ? best : RoundedTopResult.notDetected(index, lastClose, "No rounded top found");
+	}
+
+	/**
+	 * Checks an index's live chart for a bearish rectangle.
+	 *
+	 * @param index            index key: {@code nifty}, {@code banknifty} or {@code sensex}
+	 * @param quotes           service used to fetch the index's live prices
+	 * @param timeframeMinutes candle size of the chart to check: 1, 5, 15 or 30
+	 * @throws IllegalArgumentException if the index or the timeframe is not supported
+	 * @throws IOException              if the live prices can't be fetched
+	 */
+	public static BearishRectangleResult bearishRectangleCheck(String index, IndexQuoteService quotes,
+			int timeframeMinutes) throws IOException {
+		String key = index == null ? "" : index.toLowerCase();
+		IndexQuoteService.Index meta = IndexQuoteService.INDICES.get(key);
+		if (meta == null) {
+			throw new IllegalArgumentException("Unknown index: " + index);
+		}
+		return bearishRectangleCheck(key, quotes.getIntradayCloses(meta.yahooSymbol(), timeframeMinutes),
+				timeframeMinutes);
+	}
+
+	/** {@link #bearishRectangleCheck(String, List, int)} for 1-minute closes. */
+	public static BearishRectangleResult bearishRectangleCheck(String index, List<Double> closes) {
+		return bearishRectangleCheck(index, closes, 1);
+	}
+
+	/**
+	 * Checks candle closes (oldest first) for a bearish rectangle: price ranges sideways between a flat
+	 * resistance and a flat support, touching each at least {@code RECT_MIN_TOUCHES} times, and then
+	 * closes below support. The range spans {@code MIN_CUP_BARS} to {@code MAX_CUP_BARS} candles and
+	 * ends within the last {@code MAX_HANDLE_BARS} candles; after it, price must not rally back above
+	 * resistance. Only a breakdown counts: a rectangle that price is still inside is neutral.
+	 *
+	 * The range must be at least {@code MIN_CUP_DEPTH} tall, so a flat line is not a rectangle, and at
+	 * most {@code RECT_MAX_HEIGHT} tall, so a wide swing is not. When several rectangles qualify, the
+	 * longest one is reported.
+	 *
+	 * @param timeframeMinutes candle size of {@code closes}; scales the price limits
+	 */
+	public static BearishRectangleResult bearishRectangleCheck(String index, List<Double> closes,
+			int timeframeMinutes) {
+		int n = closes == null ? 0 : closes.size();
+		double lastClose = n == 0 ? 0 : closes.get(n - 1);
+		if (n < MIN_CUP_BARS + 2) {
+			return BearishRectangleResult.notDetected(index, lastClose, "Not enough price history: " + n + " closes");
+		}
+
+		double scale = Math.sqrt(Math.max(1, timeframeMinutes));
+		double supportTolerance = SUPPORT_TOLERANCE * scale;
+		double minHeight = MIN_CUP_DEPTH * scale;
+		double maxHeight = RECT_MAX_HEIGHT * scale;
+
+		BearishRectangleResult best = null;
+		int bestLength = 0;
+
+		for (int e = n - 2; e >= Math.max(MIN_CUP_BARS, n - 1 - MAX_HANDLE_BARS); e--) {
+			for (int s = e - MIN_CUP_BARS + 1; s >= Math.max(0, e - MAX_CUP_BARS + 1); s--) {
+				double resistance = max(closes, s, e);
+				double support = min(closes, s, e);
+				double height = resistance - support;
+				if (height / resistance < minHeight || height / resistance > maxHeight) {
+					continue;
+				}
+				// The breakdown: the latest close is below support, and price has not rallied back out the top.
+				if (lastClose >= support || max(closes, e + 1, n - 1) > resistance * (1 + supportTolerance)) {
+					continue;
+				}
+				if (touches(closes, s, e, resistance - RECT_TOUCH_BAND * height, true) < RECT_MIN_TOUCHES
+						|| touches(closes, s, e, support + RECT_TOUCH_BAND * height, false) < RECT_MIN_TOUCHES) {
+					continue;
+				}
+
+				int length = e - s + 1;
+				if (length > bestLength) {
+					bestLength = length;
+					best = new BearishRectangleResult(index, true, resistance, support,
+							round2(support - height), lastClose, "Rectangle with breakdown below support");
+				}
+			}
+		}
+
+		return best != null ? best : BearishRectangleResult.notDetected(index, lastClose, "No bearish rectangle found");
+	}
+
+	/**
+	 * Counts the separate touches of a level in {@code [from, to]}: closes at or beyond {@code level}
+	 * (above it for resistance, below it for support), at least {@code RECT_MIN_TOUCH_GAP} candles apart.
+	 */
+	private static int touches(List<Double> closes, int from, int to, double level, boolean above) {
+		int count = 0;
+		int last = -RECT_MIN_TOUCH_GAP;
+		for (int i = from; i <= to; i++) {
+			boolean touch = above ? closes.get(i) >= level : closes.get(i) <= level;
+			if (touch && i - last >= RECT_MIN_TOUCH_GAP) {
+				count++;
+				last = i;
+			}
+		}
+		return count;
 	}
 
 	/**

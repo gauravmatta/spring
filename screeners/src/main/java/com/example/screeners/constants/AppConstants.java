@@ -83,4 +83,17 @@ public final class AppConstants {
 
 	/** At least 60% of the arc's candles must close in its upper half, which tells a rounded top from a sharp spike. */
 	public static final double ROUNDED_TOP_MIN_WIDTH = 0.6;
+
+	// ---- Bearish pattern: rectangle ----
+	// Uses the cup bar counts (range of 20 to 120 candles), the support tolerance and the minimum
+	// depth above; a breakdown must come within the last MAX_HANDLE_BARS candles.
+
+	/** A close within this share of the rectangle's height from its top (or bottom) touches resistance (or support). */
+	public static final double RECT_TOUCH_BAND = 0.15;
+	/** Resistance and support must each be touched at least twice. */
+	public static final int RECT_MIN_TOUCHES = 2;
+	/** Touches must be at least 5 candles apart, so one slow approach counts once. */
+	public static final int RECT_MIN_TOUCH_GAP = 5;
+	/** The rectangle may be at most 1% tall on the 1-minute chart (scaled like the other price limits). */
+	public static final double RECT_MAX_HEIGHT = 0.01;
 }

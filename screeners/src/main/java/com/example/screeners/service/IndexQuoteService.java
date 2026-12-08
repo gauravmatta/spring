@@ -73,8 +73,9 @@ public interface IndexQuoteService {
 
 	/**
 	 * The Nifty option chain filtered twice: first the listings Nifty's own chart rules out are removed
-	 * (the calls after an inverted cup and handle or a rounded top, see
-	 * {@link BearishPatternFilter#filterOutInvertedCupAndHandle} and {@link BearishPatternFilter#filterOutRoundedTop};
+	 * (the calls after an inverted cup and handle, a rounded top or a bearish rectangle, see
+	 * {@link BearishPatternFilter#filterOutInvertedCupAndHandle}, {@link BearishPatternFilter#filterOutRoundedTop}
+	 * and {@link BearishPatternFilter#filterOutBearishRectangle};
 	 * the puts after a cup and handle, see {@link BullishPatternFilter#filterOutCupAndHandle}; nothing
 	 * when neither or both are found), then only
 	 * the near-the-money contracts whose own premium chart shows an ascending continuous pattern are

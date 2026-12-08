@@ -21,6 +21,7 @@ import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 
 import com.example.screeners.constants.APIConstants;
+import com.example.screeners.dtos.BearishRectangleResult;
 import com.example.screeners.dtos.CupAndHandleResult;
 import com.example.screeners.dtos.InvertedCupAndHandleResult;
 import com.example.screeners.dtos.OptionChain;
@@ -225,7 +226,7 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 
 	/**
 	 * Drops the side of the chain that Nifty's live chart rules out: the calls after a bearish pattern
-	 * (inverted cup and handle, rounded top), the puts after a bullish one (cup and handle). Nothing is
+	 * (inverted cup and handle, rounded top, rectangle), the puts after a bullish one (cup and handle). Nothing is
 	 * dropped when no pattern is found, or when a bearish and the bullish pattern are found at once.
 	 */
 	private OptionChain filterByNiftyTrend(OptionChain chain, int timeframeMinutes) throws IOException {
@@ -233,12 +234,16 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 				timeframeMinutes);
 		RoundedTopResult roundedTop = BearishPatternFilter.roundedTopCheck("nifty", this, timeframeMinutes);
 		CupAndHandleResult bullish = BullishPatternFilter.cupAndHandleCheck("nifty", this, timeframeMinutes);
-		boolean bearish = invertedCup.detected() || roundedTop.detected();
+		BearishRectangleResult rectangle = BearishPatternFilter.bearishRectangleCheck("nifty", this,
+				timeframeMinutes);
+		boolean bearish = invertedCup.detected() || roundedTop.detected() || rectangle.detected();
 		if (bearish && bullish.detected()) {
 			return chain;
 		}
-		OptionChain filtered = BearishPatternFilter.filterOutRoundedTop(
-				BearishPatternFilter.filterOutInvertedCupAndHandle(chain, invertedCup), roundedTop);
+		OptionChain filtered = BearishPatternFilter.filterOutBearishRectangle(
+				BearishPatternFilter.filterOutRoundedTop(
+						BearishPatternFilter.filterOutInvertedCupAndHandle(chain, invertedCup), roundedTop),
+				rectangle);
 		return BullishPatternFilter.filterOutCupAndHandle(filtered, bullish, bearish);
 	}
 

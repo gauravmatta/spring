@@ -140,7 +140,7 @@ export default function NiftyStrikes() {
           <p className="banner info">
             Showing near-the-money contracts whose live {chartLabel} premium chart has an ascending
             continuous triangle pattern. Calls are excluded when Nifty's {chartLabel} chart shows an inverted cup
-            and handle or a rounded top, and puts are excluded when it shows a cup and handle.
+            and handle, a rounded top or a bearish rectangle, and puts are excluded when it shows a cup and handle.
           </p>
 
           {strikes.length === 0 && (
