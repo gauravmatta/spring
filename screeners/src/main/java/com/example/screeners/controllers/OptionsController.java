@@ -4,8 +4,10 @@ import static com.example.screeners.constants.AppConstants.STRIKES_EACH_SIDE;
 import static com.example.screeners.constants.AppConstants.TIMEFRAMES;
 
 import java.io.IOException;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -18,6 +20,7 @@ import com.example.screeners.dtos.OptionSide;
 import com.example.screeners.dtos.OptionStrike;
 import com.example.screeners.util.BullishPatternFilter;
 import com.example.screeners.service.IndexQuoteService;
+import com.example.screeners.service.IndexQuoteService.TrendPattern;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -101,16 +104,35 @@ public class OptionsController {
 	 * Nifty option listings that an inverted cup and handle on Nifty's live chart does not rule out.
 	 *
 	 * @param timeframe candle size in minutes of the chart the pattern is checked on
+	 * @param patterns  Nifty chart patterns to apply, comma separated ({@code invertedCup}, {@code roundedTop},
+	 *                  {@code rectangle}, {@code cupAndHandle}); omitted means all, empty means none
 	 */
 	@GetMapping(APIConstants.OPTIONS_NIFTY_BEST)
 	public OptionChain bestNiftyStrike(@RequestParam(required = false) String expiry,
-			@RequestParam(defaultValue = "1") int timeframe) {
+			@RequestParam(defaultValue = "1") int timeframe,
+			@RequestParam(required = false) String patterns) {
 		if (!TIMEFRAMES.contains(timeframe)) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
 					"timeframe must be one of " + new TreeSet<>(TIMEFRAMES) + " minutes");
 		}
+		Set<TrendPattern> selected = EnumSet.noneOf(TrendPattern.class);
+		if (patterns == null) {
+			selected = EnumSet.allOf(TrendPattern.class);
+		}
+		else {
+			try {
+				for (String id : patterns.split(",")) {
+					if (!id.isBlank()) {
+						selected.add(TrendPattern.fromId(id.trim()));
+					}
+				}
+			}
+			catch (IllegalArgumentException e) {
+				throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e);
+			}
+		}
 		try {
-			return quotes.bestNiftyStrike(expiry, timeframe);
+			return quotes.bestNiftyStrike(expiry, timeframe, selected);
 		}
 		catch (IOException | RuntimeException e) {
 			throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,

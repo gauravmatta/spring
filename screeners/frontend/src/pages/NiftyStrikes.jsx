@@ -4,6 +4,33 @@ import RefreshSelect from '../components/RefreshSelect.jsx'
 /** Candle sizes Yahoo serves for the pattern check; the backend accepts only these. */
 const TIMEFRAME_OPTIONS_MIN = [1, 5, 15, 30]
 
+/** Bearish Nifty patterns rule out calls; shown on the left. `id` is what the backend's `patterns` param expects. */
+const BEARISH_PATTERNS = [
+  { id: 'invertedCup', label: 'Inverted cup and handle' },
+  { id: 'roundedTop', label: 'Rounded top' },
+  { id: 'rectangle', label: 'Bearish rectangle' },
+]
+
+/** Bullish Nifty patterns rule out puts; shown on the right. */
+const BULLISH_PATTERNS = [{ id: 'cupAndHandle', label: 'Cup and handle' }]
+
+const ALL_PATTERN_IDS = [...BEARISH_PATTERNS, ...BULLISH_PATTERNS].map((p) => p.id)
+
+/** A titled list of pattern checkboxes. */
+function PatternPanel({ title, hint, patterns, selected, onToggle, className }) {
+  return (
+    <fieldset className={`pattern-panel ${className}`}>
+      <legend>{title}</legend>
+      <p className="muted small-text">{hint}</p>
+      {patterns.map((p) => (
+        <label key={p.id} className="pattern-option">
+          <input type="checkbox" checked={selected.has(p.id)} onChange={() => onToggle(p.id)} /> {p.label}
+        </label>
+      ))}
+    </fieldset>
+  )
+}
+
 const fmt = (n, digits = 2) =>
   Number(n).toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits })
 
@@ -37,8 +64,19 @@ export default function NiftyStrikes() {
   const [lastUpdated, setLastUpdated] = useState(null)
   // Timeframe the shown data was checked on; lags the dropdown until the new response arrives.
   const [checkedTimeframe, setCheckedTimeframe] = useState(null)
+  // Nifty chart patterns the user wants applied; all on by default.
+  const [selected, setSelected] = useState(() => new Set(ALL_PATTERN_IDS))
   const atmRef = useRef(null)
   const scrolledForExpiry = useRef(null)
+
+  const togglePattern = (id) =>
+    setSelected((prev) => {
+      const next = new Set(prev)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
+  // Stable string so the fetch effect re-runs only when the selection actually changes.
+  const patternsParam = ALL_PATTERN_IDS.filter((id) => selected.has(id)).join(',')
 
   // The dropdown sets both the refresh interval and the chart the pattern is checked on: with
   // 5 minutes the page reloads every 5 minutes and checks Nifty's 5-minute candles.
@@ -46,7 +84,8 @@ export default function NiftyStrikes() {
   // pressing Refresh restarts the cycle. The previous data stays on screen while reloading.
   useEffect(() => {
     const controller = new AbortController()
-    const params = new URLSearchParams({ timeframe: String(refreshMin) })
+    // An empty `patterns` value tells the backend to apply none of them.
+    const params = new URLSearchParams({ timeframe: String(refreshMin), patterns: patternsParam })
     if (expiry) params.set('expiry', expiry)
     const url = `/api/options/nifty/best?${params}`
 
@@ -77,7 +116,7 @@ export default function NiftyStrikes() {
       controller.abort()
       clearInterval(timer)
     }
-  }, [expiry, refreshMin, reload])
+  }, [expiry, refreshMin, reload, patternsParam])
 
   const strikes = data?.strikes ?? []
   const atmStrike = strikes.length
@@ -139,8 +178,9 @@ export default function NiftyStrikes() {
         <>
           <p className="banner info">
             Showing near-the-money contracts whose live {chartLabel} premium chart has an ascending
-            continuous triangle pattern. Calls are excluded when Nifty's {chartLabel} chart shows an inverted cup
-            and handle, a rounded top or a bearish rectangle, and puts are excluded when it shows a cup and handle.
+            continuous triangle pattern. Calls are excluded when Nifty's {chartLabel} chart shows a selected
+            bearish pattern, and puts are excluded when it shows a selected bullish pattern. Untick a pattern to
+            stop using it.
           </p>
 
           {strikes.length === 0 && (
@@ -150,6 +190,15 @@ export default function NiftyStrikes() {
             </p>
           )}
 
+          <div className="strikes-layout">
+          <PatternPanel
+            className="pattern-left"
+            title="Bearish patterns"
+            hint="Rule out calls"
+            patterns={BEARISH_PATTERNS}
+            selected={selected}
+            onToggle={togglePattern}
+          />
           <div className="chain-wrapper">
             <table className="chain">
               <thead>
@@ -184,6 +233,15 @@ export default function NiftyStrikes() {
                 })}
               </tbody>
             </table>
+          </div>
+          <PatternPanel
+            className="pattern-right"
+            title="Bullish patterns"
+            hint="Rule out puts"
+            patterns={BULLISH_PATTERNS}
+            selected={selected}
+            onToggle={togglePattern}
+          />
           </div>
         </>
       )}

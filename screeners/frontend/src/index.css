@@ -162,6 +162,59 @@ tr.atm {
   color: #9b2c22;
 }
 
+/* Bearish pattern filters on the left, the chain in the middle, bullish pattern filters on the right. */
+.strikes-layout {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr) 200px;
+  gap: 16px;
+  align-items: start;
+}
+
+.pattern-panel {
+  margin: 0;
+  padding: 10px 14px;
+  background: #fff;
+  border: 1px solid #d5dbe1;
+  border-radius: 8px;
+}
+
+.pattern-panel legend {
+  font-weight: 700;
+  padding: 0 4px;
+}
+
+.pattern-panel p {
+  margin: 0 0 8px;
+}
+
+.pattern-left legend {
+  color: #9b2c22;
+}
+
+.pattern-right legend {
+  color: #1e8e3e;
+}
+
+.pattern-option {
+  display: block;
+  margin-bottom: 6px;
+  cursor: pointer;
+}
+
+@media (max-width: 900px) {
+  .strikes-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .pattern-left {
+    order: -2;
+  }
+
+  .pattern-right {
+    order: -1;
+  }
+}
+
 .chain-wrapper {
   max-height: 70vh;
   overflow-y: auto;

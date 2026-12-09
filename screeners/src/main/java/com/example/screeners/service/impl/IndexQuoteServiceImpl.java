@@ -17,6 +17,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -219,27 +220,36 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 	}
 
 	@Override
-	public OptionChain bestNiftyStrike(String expiry, int timeframeMinutes) throws IOException {
+	public OptionChain bestNiftyStrike(String expiry, int timeframeMinutes, Set<TrendPattern> patterns)
+			throws IOException {
 		OptionChain chain = getNiftyOptionChain(expiry);
-		return filterBulls(filterByNiftyTrend(chain, timeframeMinutes), timeframeMinutes);
+		return filterBulls(filterByNiftyTrend(chain, timeframeMinutes, patterns), timeframeMinutes);
 	}
 
 	/**
 	 * Drops the side of the chain that Nifty's live chart rules out: the calls after a bearish pattern
 	 * (inverted cup and handle, rounded top, rectangle), the puts after a bullish one (cup and handle). Nothing is
 	 * dropped when no pattern is found, or when a bearish and the bullish pattern are found at once.
+	 * Only the patterns in {@code patterns} are checked; the others are ignored.
 	 */
-	private OptionChain filterByNiftyTrend(OptionChain chain, int timeframeMinutes) throws IOException {
-		InvertedCupAndHandleResult invertedCup = BearishPatternFilter.invertedCupAndHandleCheck("nifty", this,
-				timeframeMinutes);
-		RoundedTopResult roundedTop = BearishPatternFilter.roundedTopCheck("nifty", this, timeframeMinutes);
-		CupAndHandleResult bullish = BullishPatternFilter.cupAndHandleCheck("nifty", this, timeframeMinutes);
-		BearishRectangleResult rectangle = BearishPatternFilter.bearishRectangleCheck("nifty", this,
-				timeframeMinutes);
-		boolean bearish = invertedCup.detected() || roundedTop.detected() || rectangle.detected();
-		if (bearish && bullish.detected()) {
+	private OptionChain filterByNiftyTrend(OptionChain chain, int timeframeMinutes, Set<TrendPattern> patterns)
+			throws IOException {
+		InvertedCupAndHandleResult invertedCup = patterns.contains(TrendPattern.INVERTED_CUP)
+				? BearishPatternFilter.invertedCupAndHandleCheck("nifty", this, timeframeMinutes) : null;
+		RoundedTopResult roundedTop = patterns.contains(TrendPattern.ROUNDED_TOP)
+				? BearishPatternFilter.roundedTopCheck("nifty", this, timeframeMinutes) : null;
+		BearishRectangleResult rectangle = patterns.contains(TrendPattern.RECTANGLE)
+				? BearishPatternFilter.bearishRectangleCheck("nifty", this, timeframeMinutes) : null;
+		CupAndHandleResult bullish = patterns.contains(TrendPattern.CUP_AND_HANDLE)
+				? BullishPatternFilter.cupAndHandleCheck("nifty", this, timeframeMinutes) : null;
+
+		boolean bearish = (invertedCup != null && invertedCup.detected())
+				|| (roundedTop != null && roundedTop.detected())
+				|| (rectangle != null && rectangle.detected());
+		if (bearish && bullish != null && bullish.detected()) {
 			return chain;
 		}
+		// The filterOut* helpers return the chain unchanged for a null result.
 		OptionChain filtered = BearishPatternFilter.filterOutBearishRectangle(
 				BearishPatternFilter.filterOutRoundedTop(
 						BearishPatternFilter.filterOutInvertedCupAndHandle(chain, invertedCup), roundedTop),

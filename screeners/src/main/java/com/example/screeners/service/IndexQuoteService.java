@@ -1,8 +1,10 @@
 package com.example.screeners.service;
 
 import java.io.IOException;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import com.example.screeners.dtos.OptionChain;
 import com.example.screeners.util.BearishPatternFilter;
@@ -15,6 +17,41 @@ public interface IndexQuoteService {
 
 	/** @param nseSymbol NSE option-chain symbol, or null when NSE has no option chain for the index (Sensex) */
 	record Index(String yahooSymbol, int strikeStep, String nseSymbol) {
+	}
+
+	/** Patterns on Nifty's own chart that rule out one side of the option chain. */
+	enum TrendPattern {
+		INVERTED_CUP("invertedCup", true),
+		ROUNDED_TOP("roundedTop", true),
+		RECTANGLE("rectangle", true),
+		CUP_AND_HANDLE("cupAndHandle", false);
+
+		private final String id;
+		private final boolean bearish;
+
+		TrendPattern(String id, boolean bearish) {
+			this.id = id;
+			this.bearish = bearish;
+		}
+
+		/** Identifier used by the REST API and the UI. */
+		public String id() {
+			return id;
+		}
+
+		public boolean bearish() {
+			return bearish;
+		}
+
+		/** @throws IllegalArgumentException for an unknown id */
+		public static TrendPattern fromId(String id) {
+			for (TrendPattern p : values()) {
+				if (p.id.equalsIgnoreCase(id)) {
+					return p;
+				}
+			}
+			throw new IllegalArgumentException("Unknown pattern: " + id);
+		}
 	}
 
 	record Quote(String symbol, double price, double change, double changePercent,
@@ -84,7 +121,15 @@ public interface IndexQuoteService {
 	 * @param expiry           expiry in NSE format, e.g. {@code 08-Dec-2026}; null or blank for the nearest expiry
 	 * @param timeframeMinutes candle size of the live chart the pattern is checked on: 1, 5, 15 or 30
 	 */
-	OptionChain bestNiftyStrike(String expiry, int timeframeMinutes) throws IOException;
+	default OptionChain bestNiftyStrike(String expiry, int timeframeMinutes) throws IOException {
+		return bestNiftyStrike(expiry, timeframeMinutes, EnumSet.allOf(TrendPattern.class));
+	}
+
+	/**
+	 * {@link #bestNiftyStrike(String, int)} using only the given Nifty chart patterns to rule out
+	 * calls or puts. Patterns not in the set are not checked at all; an empty set skips the Nifty trend filter.
+	 */
+	OptionChain bestNiftyStrike(String expiry, int timeframeMinutes, Set<TrendPattern> patterns) throws IOException;
 
 	/** {@link #bestNiftyStrike(String, int)} on the 1-minute chart. */
 	default OptionChain bestNiftyStrike(String expiry) throws IOException {
