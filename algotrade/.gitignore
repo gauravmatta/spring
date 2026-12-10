@@ -1,1 +1,3 @@
 /algotrade/backend/target/
+/algotrade/frontend/node_modules/
+/algotrade/backend/dist/
