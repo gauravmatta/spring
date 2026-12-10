@@ -74,7 +74,7 @@ public final class Indicators {
             pv += (c.high() + c.low() + c.close()) / 3 * c.volume();
             vol += c.volume();
         }
-        if (vol == 0) { // no volume in the feed (e.g. Yahoo indices): equal-weighted typical price
+        if (vol == 0) { // no volume in the feed (e.g. indices): equal-weighted typical price
             return candles.stream().mapToDouble(c -> (c.high() + c.low() + c.close()) / 3).average().orElse(0);
         }
         return pv / vol;

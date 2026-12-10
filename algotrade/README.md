@@ -31,20 +31,10 @@ or per-reason contract rejection counts). Signals are stored once (de-duplicated
 
 `screener.market-data` (env `MARKET_DATA`) selects the provider:
 
-- **`yahoo` (default)** - `YahooMarketDataProvider`: live 1-minute candles for `^NSEI`, `^NSEBANK`, `^BSESN` and `^INDIAVIX`
-  from Yahoo's public chart endpoint (Yahoo has no official Java SDK; may be delayed ~15 min for some indices).
-  **Yahoo has no NSE/BSE option quotes**, so option premiums are **modeled**: Black-Scholes on the live index with
-  IV = India VIX (x1.15 for Bank Nifty, configurable). Consequences, shown in the UI with a MODELED badge:
-  - bid/ask, volume and open interest do not exist -> spread / volume / OI checks cannot be applied
-  - "last tick age" is the age of the index's last trade, not of the option
-  - Yahoo index volume is always 0 -> the volume-confirmation of the breakout and VWAP weighting are skipped
-  - premiums are estimates; real premiums differ with skew, event IV and supply/demand - always verify in your broker
-  - the market is treated as open Mon-Fri 09:15-15:30 IST only; exchange holidays are not known, and expiry holiday shifts are not modelled
-- **`simulated`** - fully synthetic data for demos/tests.
+- **`simulated` (default)** - synthetic index path; option premiums are priced with Black-Scholes. Not real market data.
 - **`flattrade`** - real exchange data through the [Flattrade Pi API](https://pi.flattrade.in/docs); see below.
 
-If Yahoo errors or rate-limits, the affected index shows IDLE with the reason instead of failing.
-In `yahoo`/`simulated` mode Bank Nifty is assumed to have monthly expiries only (last Tuesday), Nifty weekly Tuesday,
+In `simulated` mode Bank Nifty is assumed to have monthly expiries only (last Tuesday), Nifty weekly Tuesday,
 Sensex weekly Thursday, with lot sizes from `Underlying.java` - verify those. In `flattrade` mode expiries, strikes and lot
 sizes come from Flattrade's scrip master instead (lot size is per contract, e.g. Sensex is 20 for Dec-2026 but 25 from Jan-2027).
 

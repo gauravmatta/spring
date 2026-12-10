@@ -1,5 +1,5 @@
-/algotrade/backend/target/
-/algotrade/backend/dist/
+backend/target/*
+backend/dist/*
 /.idea/
-/algotrade/frontend/dist/
-/algotrade/frontend/node_modules/
+frontend/dist/*
+frontend/node_modules/*

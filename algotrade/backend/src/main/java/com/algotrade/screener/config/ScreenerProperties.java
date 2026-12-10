@@ -50,12 +50,7 @@ public class ScreenerProperties {
     private int maxResultsPerUnderlying = 2;
 
     // Market data
-    private String marketData = "yahoo";
+    private String marketData = "simulated";
     private long simulatorSeed = 42;
     private int simulatorHistoryMinutes = 1200;
-
-    // Yahoo provider
-    private int yahooCacheSeconds = 10;
-    /** India VIX tracks Nifty; Bank Nifty options typically trade at a premium to it. */
-    private double bankNiftyIvMultiplier = 1.15;
 }
