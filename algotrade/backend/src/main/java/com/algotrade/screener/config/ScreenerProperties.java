@@ -16,6 +16,9 @@ public class ScreenerProperties {
     /** Last option tick must be no older than this many candles of the chosen timeframe. */
     private int maxStaleCandles = 2;
 
+    /** No new entries in the last N minutes before the 15:30 IST close. */
+    private int noEntryLastMinutes = 15;
+
     // Index breakout
     private int breakoutLookback = 20;
     private int breakoutValidCandles = 2;
@@ -26,12 +29,14 @@ public class ScreenerProperties {
     // Not chasing
     private double maxExtensionAtr = 1.0;
     private double maxRsi = 75;
+    /** Index may be at most this fraction of the consolidation height beyond the breakout level. */
+    private double maxExtensionHeightPct = 0.5;
 
     // Liquidity / cost
     private double minPremium = 20;
     private long minVolume = 50_000;
     private long minOpenInterest = 100_000;
-    private double maxSpreadPct = 2.0;
+    private double maxSpreadPct = 3.0;
     private double maxCapitalPerLot = 50_000;
     private double minDelta = 0.30;
     private double maxDelta = 0.70;

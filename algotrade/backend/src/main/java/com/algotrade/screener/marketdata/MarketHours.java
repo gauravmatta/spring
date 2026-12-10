@@ -22,4 +22,9 @@ public final class MarketHours {
         LocalTime time = t.toLocalTime();
         return d != DayOfWeek.SATURDAY && d != DayOfWeek.SUNDAY && !time.isBefore(OPEN) && time.isBefore(CLOSE);
     }
+
+    /** Whole minutes left until the 15:30 IST close (0 or less once closed). */
+    public static long minutesToClose(Instant now) {
+        return java.time.Duration.between(now.atZone(IST).toLocalTime(), CLOSE).toMinutes();
+    }
 }

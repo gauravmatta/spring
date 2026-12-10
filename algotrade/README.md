@@ -17,12 +17,13 @@ cd frontend && npm install && npm run dev   # http://localhost:5173  (VITE_API_T
 
 | Requirement | Implementation |
 |---|---|
+| Market open | Mon-Fri 09:15-15:30 IST and not within the last 15 min (`screener.no-entry-last-minutes`); otherwise the index shows IDLE with the reason and no picks |
 | Index trend agrees | Close vs EMA21, EMA9 > EMA21, EMA21 rising, close vs session VWAP. Bullish -> only CE, bearish -> only PE |
 | Breakout confirmed | Closed candle beyond prior 20-candle high/low by > 0.1 ATR, body >= 50% of range, volume >= 1.2x average, still holding on the latest closed candle, within last 2 candles |
-| Not chasing | Index <= 1.0 ATR beyond the level, RSI <= 75 (>= 25 for puts), option premium <= 1.5 premium-ATR above its own breakout level; `Do not pay above` price shown |
+| Not chasing | Index <= 1.0 ATR and <= 50% of the consolidation height beyond the level, RSI <= 75 (>= 25 for puts), option premium <= 1.5 premium-ATR above its own breakout level; `Do not pay above` price shown |
 | Last tick fresh (modeled: index tick age) | `now - lastTickTime <= 2 x timeframe` (`screener.max-stale-candles`) |
-| Liquid & cheap (volume/OI/spread: not available from Yahoo, skipped) | premium >= 20, volume >= 50k, OI >= 100k, spread <= 2%, capital/lot <= 50,000, delta 0.30-0.70 |
-| Risk / reward | Stop = index breakout level minus 0.5 ATR, target = spot + 2 ATR, both repriced via Black-Scholes at the contract's own IV; SL clamped to 12-35% of premium; reward:risk >= 1.5 |
+| Liquid & cheap (volume/OI/spread: not available from Yahoo, skipped) | premium >= 20, volume >= 50k, OI >= 100k, spread (ask-bid)/ask <= 3%, capital/lot <= 50,000, delta 0.30-0.70 |
+| Risk / reward | Stop = the broken index level, target = level + consolidation height (ATR fallback if height is 0), both repriced via Black-Scholes at the contract's own IV; SL clamped to 12-35% of premium; reward:risk >= 1.5 |
 
 Timeframes 1/3/5/15 min are selectable in the UI. Every non-signal shows why (trend, no breakout, chasing,
 or per-reason contract rejection counts). Signals are stored once (de-duplicated by contract + timeframe + breakout candle).

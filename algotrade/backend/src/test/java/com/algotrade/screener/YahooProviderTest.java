@@ -115,6 +115,17 @@ class YahooProviderTest {
     }
 
     @Test
+    void noNewEntriesInLastMinutesBeforeClose() {
+        ScreenerProperties props = new ScreenerProperties();
+        Instant now = ZonedDateTime.of(2026, 12, 9, 15, 20, 0, 0, IST).toInstant(); // 10 min to close
+        var engine = new SignalEngine(provider(props, new SignalEngineTest.MutableClock(now)), props);
+        UnderlyingScan s = engine.scan(Underlying.NIFTY, 5, now);
+        assertEquals("IDLE", s.state());
+        assertTrue(s.recommendations().isEmpty());
+        assertTrue(s.message().contains("no new entries"));
+    }
+
+    @Test
     void expiryCalendar() {
         // Wed 2026-12-09 -> Nifty next Tuesday; Sensex next Thursday; Bank Nifty last Tuesday of Dec
         ZonedDateTime wed = ZonedDateTime.of(2026, 12, 9, 11, 0, 0, 0, IST);

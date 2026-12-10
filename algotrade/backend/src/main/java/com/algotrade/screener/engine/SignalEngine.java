@@ -5,6 +5,7 @@ import com.algotrade.screener.analysis.CandleAggregator;
 import com.algotrade.screener.analysis.Indicators;
 import com.algotrade.screener.config.ScreenerProperties;
 import com.algotrade.screener.marketdata.MarketDataProvider;
+import com.algotrade.screener.marketdata.MarketHours;
 import com.algotrade.screener.model.Candle;
 import com.algotrade.screener.model.OptionQuote;
 import com.algotrade.screener.model.OptionType;
@@ -26,13 +27,14 @@ import java.util.Map;
 /**
  * Applies the buy rules to one underlying:
  * <ol>
+ *   <li>Market open (09:15-15:30 IST), no new entries in the last N minutes</li>
  *   <li>Index trend agrees (EMA9/EMA21 stack, price vs VWAP, EMA21 slope)</li>
  *   <li>Index breakout confirmed on a closed candle (range break + body + volume)</li>
- *   <li>Not chasing (extension from the level in ATRs, RSI, premium extension)</li>
+ *   <li>Not chasing (within 50% of the pattern height and ATR limit beyond the level, RSI, premium extension)</li>
  *   <li>Contract is liquid and cheap to trade (premium, volume, OI, spread, lot capital, delta)</li>
  *   <li>Last premium tick is no older than N candles of the chosen timeframe</li>
  *   <li>Option premium itself is breaking out</li>
- *   <li>Risk/reward: stop and target derived from index levels, repriced with Black-Scholes</li>
+ *   <li>Risk/reward: stop = broken level, target = level + pattern height, repriced with Black-Scholes</li>
  * </ol>
  */
 @Component
@@ -62,6 +64,10 @@ public class SignalEngine {
     private UnderlyingScan doScan(Underlying u, int tf, Instant now) {
         if (!market.isMarketOpen(now)) {
             return UnderlyingScan.idle(u, 0, "NEUTRAL", "Market is closed");
+        }
+        if (MarketHours.minutesToClose(now) < p.getNoEntryLastMinutes()) {
+            return UnderlyingScan.idle(u, 0, "NEUTRAL", "Last " + p.getNoEntryLastMinutes()
+                    + " minutes before the close - no new entries");
         }
         List<Candle> candles = CandleAggregator.aggregate(market.indexCandles(u), tf, now);
         int need = Math.max(p.getBreakoutLookback() + p.getBreakoutValidCandles() + 2, ATR_PERIOD + 2);
@@ -99,14 +105,21 @@ public class SignalEngine {
                     "Breakout confirmed but price is %.2f ATR beyond the level (max %.1f) - chasing, wait for a pullback",
                     extension, p.getMaxExtensionAtr()));
         }
+        double heightLimit = p.getMaxExtensionHeightPct() * bo.height;
+        if (bo.height > 0 && dir * (last.close() - bo.level) > heightLimit) {
+            return scanWait(u, spot, trendName, atr, rsi, bo.level, String.format(
+                    "Breakout confirmed but price is beyond %.0f%% of the %.2f pattern height - chasing, wait for a pullback",
+                    p.getMaxExtensionHeightPct() * 100, bo.height));
+        }
         boolean overheated = dir > 0 ? rsi > p.getMaxRsi() : rsi < 100 - p.getMaxRsi();
         if (overheated) {
             return scanWait(u, spot, trendName, atr, rsi, bo.level,
                     String.format("Breakout confirmed but RSI %.0f is stretched - chasing", rsi));
         }
 
-        double indexStop = bo.level - dir * p.getStopAtr() * atr;
-        double indexTarget = spot + dir * p.getTargetAtr() * atr;
+        // stop = the broken level, target = level + consolidation height (ATR-based fallback for a zero-height range)
+        double indexStop = bo.height > 0 ? bo.level : bo.level - dir * p.getStopAtr() * atr;
+        double indexTarget = bo.height > 0 ? bo.level + dir * bo.height : spot + dir * p.getTargetAtr() * atr;
 
         Map<String, Integer> rejections = new LinkedHashMap<>();
         List<Recommendation> found = new ArrayList<>();
@@ -152,7 +165,7 @@ public class SignalEngine {
         return s.size() >= 5 ? s : candles.subList(Math.max(0, candles.size() - 30), candles.size());
     }
 
-    private record Breakout(double level, Instant candleTime, int index) {
+    private record Breakout(double level, double height, Instant candleTime, int index) {
     }
 
     private Breakout findBreakout(List<Candle> c, int dir, double atr) {
@@ -163,9 +176,11 @@ public class SignalEngine {
                 break;
             }
             double level = dir > 0 ? Double.NEGATIVE_INFINITY : Double.POSITIVE_INFINITY;
+            double far = -level; // opposite edge of the consolidation range
             double vol = 0;
             for (int i = from; i < b; i++) {
                 level = dir > 0 ? Math.max(level, c.get(i).high()) : Math.min(level, c.get(i).low());
+                far = dir > 0 ? Math.min(far, c.get(i).low()) : Math.max(far, c.get(i).high());
                 vol += c.get(i).volume();
             }
             vol /= p.getBreakoutLookback();
@@ -178,7 +193,7 @@ public class SignalEngine {
             // breakout must still hold on the latest closed candle
             boolean holding = dir * (c.get(n - 1).close() - level) > 0;
             if (closedBeyond && strong && volume && holding) {
-                return new Breakout(level, k.time(), b);
+                return new Breakout(level, Math.abs(level - far), k.time(), b);
             }
         }
         return null;
@@ -222,7 +237,7 @@ public class SignalEngine {
         if (!q.modeled() && q.openInterest() >= 0 && q.openInterest() < p.getMinOpenInterest()) {
             return reject(rej, "Open interest below " + p.getMinOpenInterest());
         }
-        double spreadPct = (ask - bid) / mid * 100;
+        double spreadPct = (ask - bid) / ask * 100;
         if (spreadPct > p.getMaxSpreadPct()) {
             return reject(rej, "Bid-ask spread above " + p.getMaxSpreadPct() + "%");
         }
