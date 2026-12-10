@@ -129,7 +129,20 @@ public interface IndexQuoteService {
 	 * {@link #bestNiftyStrike(String, int)} using only the given Nifty chart patterns to rule out
 	 * calls or puts. Patterns not in the set are not checked at all; an empty set skips the Nifty trend filter.
 	 */
-	OptionChain bestNiftyStrike(String expiry, int timeframeMinutes, Set<TrendPattern> patterns) throws IOException;
+	default OptionChain bestNiftyStrike(String expiry, int timeframeMinutes, Set<TrendPattern> patterns)
+			throws IOException {
+		return bestNiftyStrike(expiry, timeframeMinutes, patterns, true);
+	}
+
+	/**
+	 * {@link #bestNiftyStrike(String, int, Set)} with the ascending continuous triangle check on each contract's
+	 * own premium chart made optional.
+	 *
+	 * @param requireTriangle when false the near-the-money premium-chart filter is skipped and the whole chain
+	 *                        left by the Nifty trend filter is returned
+	 */
+	OptionChain bestNiftyStrike(String expiry, int timeframeMinutes, Set<TrendPattern> patterns,
+			boolean requireTriangle) throws IOException;
 
 	/** {@link #bestNiftyStrike(String, int)} on the 1-minute chart. */
 	default OptionChain bestNiftyStrike(String expiry) throws IOException {

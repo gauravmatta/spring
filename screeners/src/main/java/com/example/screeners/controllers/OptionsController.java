@@ -106,11 +106,14 @@ public class OptionsController {
 	 * @param timeframe candle size in minutes of the chart the pattern is checked on
 	 * @param patterns  Nifty chart patterns to apply, comma separated ({@code invertedCup}, {@code roundedTop},
 	 *                  {@code rectangle}, {@code cupAndHandle}); omitted means all, empty means none
+	 * @param triangle  whether each contract's own premium chart must show an ascending continuous triangle;
+	 *                  defaults to true, false returns the whole chain left by the Nifty pattern filter
 	 */
 	@GetMapping(APIConstants.OPTIONS_NIFTY_BEST)
 	public OptionChain bestNiftyStrike(@RequestParam(required = false) String expiry,
 			@RequestParam(defaultValue = "1") int timeframe,
-			@RequestParam(required = false) String patterns) {
+			@RequestParam(required = false) String patterns,
+			@RequestParam(defaultValue = "true") boolean triangle) {
 		if (!TIMEFRAMES.contains(timeframe)) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
 					"timeframe must be one of " + new TreeSet<>(TIMEFRAMES) + " minutes");
@@ -132,7 +135,7 @@ public class OptionsController {
 			}
 		}
 		try {
-			return quotes.bestNiftyStrike(expiry, timeframe, selected);
+			return quotes.bestNiftyStrike(expiry, timeframe, selected, triangle);
 		}
 		catch (IOException | RuntimeException e) {
 			throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,

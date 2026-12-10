@@ -220,10 +220,11 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 	}
 
 	@Override
-	public OptionChain bestNiftyStrike(String expiry, int timeframeMinutes, Set<TrendPattern> patterns)
-			throws IOException {
+	public OptionChain bestNiftyStrike(String expiry, int timeframeMinutes, Set<TrendPattern> patterns,
+			boolean requireTriangle) throws IOException {
 		OptionChain chain = getNiftyOptionChain(expiry);
-		return filterBulls(filterByNiftyTrend(chain, timeframeMinutes, patterns), timeframeMinutes);
+		OptionChain trendFiltered = filterByNiftyTrend(chain, timeframeMinutes, patterns);
+		return requireTriangle ? filterBulls(trendFiltered, timeframeMinutes) : trendFiltered;
 	}
 
 	/**

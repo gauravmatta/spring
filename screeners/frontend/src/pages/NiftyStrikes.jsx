@@ -17,7 +17,7 @@ const BULLISH_PATTERNS = [{ id: 'cupAndHandle', label: 'Cup and handle' }]
 const ALL_PATTERN_IDS = [...BEARISH_PATTERNS, ...BULLISH_PATTERNS].map((p) => p.id)
 
 /** A titled list of pattern checkboxes. */
-function PatternPanel({ title, hint, patterns, selected, onToggle, className }) {
+function PatternPanel({ title, hint, patterns, selected, onToggle, className, children }) {
   return (
     <fieldset className={`pattern-panel ${className}`}>
       <legend>{title}</legend>
@@ -27,6 +27,7 @@ function PatternPanel({ title, hint, patterns, selected, onToggle, className }) 
           <input type="checkbox" checked={selected.has(p.id)} onChange={() => onToggle(p.id)} /> {p.label}
         </label>
       ))}
+      {children}
     </fieldset>
   )
 }
@@ -66,6 +67,8 @@ export default function NiftyStrikes() {
   const [checkedTimeframe, setCheckedTimeframe] = useState(null)
   // Nifty chart patterns the user wants applied; all on by default.
   const [selected, setSelected] = useState(() => new Set(ALL_PATTERN_IDS))
+  // Whether each contract's own premium chart must show an ascending continuous triangle; on by default.
+  const [triangle, setTriangle] = useState(true)
   const atmRef = useRef(null)
   const scrolledForExpiry = useRef(null)
 
@@ -85,7 +88,11 @@ export default function NiftyStrikes() {
   useEffect(() => {
     const controller = new AbortController()
     // An empty `patterns` value tells the backend to apply none of them.
-    const params = new URLSearchParams({ timeframe: String(refreshMin), patterns: patternsParam })
+    const params = new URLSearchParams({
+      timeframe: String(refreshMin),
+      patterns: patternsParam,
+      triangle: String(triangle),
+    })
     if (expiry) params.set('expiry', expiry)
     const url = `/api/options/nifty/best?${params}`
 
@@ -116,7 +123,7 @@ export default function NiftyStrikes() {
       controller.abort()
       clearInterval(timer)
     }
-  }, [expiry, refreshMin, reload, patternsParam])
+  }, [expiry, refreshMin, reload, patternsParam, triangle])
 
   const strikes = data?.strikes ?? []
   const atmStrike = strikes.length
@@ -177,16 +184,19 @@ export default function NiftyStrikes() {
       {data && (
         <>
           <p className="banner info">
-            Showing near-the-money contracts whose live {chartLabel} premium chart has an ascending
-            continuous triangle pattern. Calls are excluded when Nifty's {chartLabel} chart shows a selected
-            bearish pattern, and puts are excluded when it shows a selected bullish pattern. Untick a pattern to
-            stop using it.
+            {triangle
+              ? `Showing near-the-money contracts whose live ${chartLabel} premium chart has an ascending continuous triangle pattern.`
+              : 'Showing the whole option chain for this expiry.'}{' '}
+            Calls are excluded when Nifty's {chartLabel} chart shows a selected bearish pattern, and puts are
+            excluded when it shows a selected bullish pattern. Untick a pattern, or the ascending triangle, to stop
+            using it.
           </p>
 
           {strikes.length === 0 && (
             <p className="muted">
-              No contract within 10 strikes of the money shows an ascending continuous triangle pattern on its{' '}
-              {chartLabel} chart right now.
+              {triangle
+                ? `No contract within 10 strikes of the money shows an ascending continuous triangle pattern on its ${chartLabel} chart right now.`
+                : 'No contracts are left after the selected Nifty patterns were applied.'}
             </p>
           )}
 
@@ -241,7 +251,12 @@ export default function NiftyStrikes() {
             patterns={BULLISH_PATTERNS}
             selected={selected}
             onToggle={togglePattern}
-          />
+          >
+            <label className="pattern-option">
+              <input type="checkbox" checked={triangle} onChange={(e) => setTriangle(e.target.checked)} /> Ascending
+              triangle
+            </label>
+          </PatternPanel>
           </div>
         </>
       )}
