@@ -79,13 +79,7 @@ public final class BullishPatternFilter {
 			return chain;
 		}
 		List<OptionStrike> strikes = chain.strikes();
-		int atm = 0;
-		for (int i = 1; i < strikes.size(); i++) {
-			if (Math.abs(strikes.get(i).strike() - chain.underlyingValue())
-					< Math.abs(strikes.get(atm).strike() - chain.underlyingValue())) {
-				atm = i;
-			}
-		}
+		int atm = atmIndex(chain);
 
 		List<OptionStrike> remaining = new ArrayList<>();
 		int from = Math.max(0, atm - strikesEachSide);
@@ -99,6 +93,19 @@ public final class BullishPatternFilter {
 		}
 		return new OptionChain(chain.symbol(), chain.expiry(), chain.underlyingValue(), chain.timestamp(),
 				chain.expiryDates(), List.copyOf(remaining));
+	}
+
+	/** Index of the strike nearest the underlying value in a non-empty chain (strikes sorted ascending). */
+	public static int atmIndex(OptionChain chain) {
+		List<OptionStrike> strikes = chain.strikes();
+		int atm = 0;
+		for (int i = 1; i < strikes.size(); i++) {
+			if (Math.abs(strikes.get(i).strike() - chain.underlyingValue())
+					< Math.abs(strikes.get(atm).strike() - chain.underlyingValue())) {
+				atm = i;
+			}
+		}
+		return atm;
 	}
 
 	/**

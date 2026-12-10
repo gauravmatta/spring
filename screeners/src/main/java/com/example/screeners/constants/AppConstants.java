@@ -1,6 +1,8 @@
 package com.example.screeners.constants;
 
 import java.time.Duration;
+import java.time.LocalTime;
+import java.time.ZoneId;
 import java.util.Map;
 import java.util.Set;
 
@@ -96,4 +98,39 @@ public final class AppConstants {
 	public static final int RECT_MIN_TOUCH_GAP = 5;
 	/** The rectangle may be at most 1% tall on the 1-minute chart (scaled like the other price limits). */
 	public static final double RECT_MAX_HEIGHT = 0.01;
+
+	// ---- Buyable now: contracts actionable at this moment ----
+
+	public static final ZoneId IST = ZoneId.of("Asia/Kolkata");
+	/** NSE's regular equity-derivatives session. */
+	public static final LocalTime MARKET_OPEN = LocalTime.of(9, 15);
+	public static final LocalTime MARKET_CLOSE = LocalTime.of(15, 30);
+	/** Default for the {@code cutoff} request parameter: no new entries this many minutes before the close. */
+	public static final int LAST_ENTRY_CUTOFF_MIN = 15;
+	/** Largest {@code cutoff} accepted, so a typo can't silently close the whole session. */
+	public static final int MAX_LAST_ENTRY_CUTOFF_MIN = 120;
+	/** The latest premium tick may be at most this many candles of the chosen timeframe old. */
+	public static final int MAX_TICK_AGE_CANDLES = 2;
+	/** Not chasing: the latest close may have used at most this share of the pattern's height above resistance. */
+	public static final double MAX_CHASE_FRACTION = 0.5;
+	/** Contracts traded today (NSE's totalTradedVolume). */
+	public static final long MIN_VOLUME = 10_000;
+	/** Open contracts. */
+	public static final long MIN_OI = 5_000;
+	/** (ask - bid) / ask. */
+	public static final double MAX_SPREAD_PCT = 0.03;
+	/** Rupees; cheaper contracts are lottery tickets whose tick size alone is a large share of the price. */
+	public static final double MIN_PREMIUM = 10.0;
+	/** (target - entry) / (entry - stop), with entry at the ask and the stop at the broken resistance. */
+	public static final double MIN_REWARD_RISK = 1.5;
+	/** Length of the ranked list. */
+	public static final int BUYABLE_MAX_PICKS = 5;
+
+	// Score weights (sum to 1). Each component is min-max scaled to 0..1 within the candidates that passed.
+	public static final double W_REWARD_RISK = 0.4;
+	public static final double W_LIQUIDITY = 0.3;
+	public static final double W_SPREAD = 0.2;
+	public static final double W_EXTENSION = 0.1;
+	/** Reward:risk above this scores the same, so an entry a hair above the stop can't drown out everything else. */
+	public static final double SCORE_REWARD_RISK_CAP = 5.0;
 }

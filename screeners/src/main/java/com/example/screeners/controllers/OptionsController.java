@@ -1,5 +1,7 @@
 package com.example.screeners.controllers;
 
+import static com.example.screeners.constants.AppConstants.LAST_ENTRY_CUTOFF_MIN;
+import static com.example.screeners.constants.AppConstants.MAX_LAST_ENTRY_CUTOFF_MIN;
 import static com.example.screeners.constants.AppConstants.STRIKES_EACH_SIDE;
 import static com.example.screeners.constants.AppConstants.TIMEFRAMES;
 
@@ -15,6 +17,7 @@ import java.util.stream.IntStream;
 
 import com.example.screeners.constants.APIConstants;
 import com.example.screeners.dtos.AscendingContinuousPatternResult;
+import com.example.screeners.dtos.BuyableNowResult;
 import com.example.screeners.dtos.OptionChain;
 import com.example.screeners.dtos.OptionSide;
 import com.example.screeners.dtos.OptionStrike;
@@ -118,22 +121,7 @@ public class OptionsController {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
 					"timeframe must be one of " + new TreeSet<>(TIMEFRAMES) + " minutes");
 		}
-		Set<TrendPattern> selected = EnumSet.noneOf(TrendPattern.class);
-		if (patterns == null) {
-			selected = EnumSet.allOf(TrendPattern.class);
-		}
-		else {
-			try {
-				for (String id : patterns.split(",")) {
-					if (!id.isBlank()) {
-						selected.add(TrendPattern.fromId(id.trim()));
-					}
-				}
-			}
-			catch (IllegalArgumentException e) {
-				throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e);
-			}
-		}
+		Set<TrendPattern> selected = parsePatterns(patterns);
 		try {
 			return quotes.bestNiftyStrike(expiry, timeframe, selected, triangle);
 		}
@@ -141,6 +129,56 @@ public class OptionsController {
 			throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
 					"Could not build the best Nifty strikes: " + e.getMessage(), e);
 		}
+	}
+
+	/**
+	 * A short, ranked list of Nifty option contracts that can be bought right now, each with entry, stop-loss and
+	 * target. Outside market hours the list is empty and the message says why.
+	 *
+	 * @param timeframe candle size in minutes the premium and Nifty charts are checked on
+	 * @param patterns  Nifty chart patterns that may rule out calls or puts, as for {@code /nifty/best}
+	 * @param cutoff    no new entries this many minutes before the 15:30 close
+	 */
+	@GetMapping(APIConstants.OPTIONS_NIFTY_BUYABLE_NOW)
+	public BuyableNowResult buyableNow(@RequestParam(required = false) String expiry,
+			@RequestParam(defaultValue = "5") int timeframe,
+			@RequestParam(required = false) String patterns,
+			@RequestParam(defaultValue = "" + LAST_ENTRY_CUTOFF_MIN) int cutoff) {
+		if (!TIMEFRAMES.contains(timeframe)) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+					"timeframe must be one of " + new TreeSet<>(TIMEFRAMES) + " minutes");
+		}
+		if (cutoff < 0 || cutoff > MAX_LAST_ENTRY_CUTOFF_MIN) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+					"cutoff must be between 0 and " + MAX_LAST_ENTRY_CUTOFF_MIN + " minutes");
+		}
+		Set<TrendPattern> selected = parsePatterns(patterns);
+		try {
+			return quotes.buyableNow(expiry, timeframe, selected, cutoff);
+		}
+		catch (IOException | RuntimeException e) {
+			throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+					"Could not build the buyable-now list: " + e.getMessage(), e);
+		}
+	}
+
+	/** Comma-separated pattern ids; null means all, empty means none. */
+	private static Set<TrendPattern> parsePatterns(String patterns) {
+		if (patterns == null) {
+			return EnumSet.allOf(TrendPattern.class);
+		}
+		Set<TrendPattern> selected = EnumSet.noneOf(TrendPattern.class);
+		try {
+			for (String id : patterns.split(",")) {
+				if (!id.isBlank()) {
+					selected.add(TrendPattern.fromId(id.trim()));
+				}
+			}
+		}
+		catch (IllegalArgumentException e) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e);
+		}
+		return selected;
 	}
 
 	/**

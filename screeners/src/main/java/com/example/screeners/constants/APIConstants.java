@@ -13,6 +13,7 @@ public final class APIConstants {
 	public static final String OPTIONS_NIFTY_BEST = "/nifty/best";
 	public static final String OPTIONS_NIFTY_ASCENDING_CONTINUOUS = "/nifty/strikes/{strike}/ascending-continuous";
 	public static final String OPTIONS_NIFTY_CHAIN = "/nifty/chain";
+	public static final String OPTIONS_NIFTY_BUYABLE_NOW = "/nifty/buyable-now";
 
 	// ---- Yahoo Finance ----
 

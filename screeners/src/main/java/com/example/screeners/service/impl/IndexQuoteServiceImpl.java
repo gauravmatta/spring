@@ -2,8 +2,10 @@ package com.example.screeners.service.impl;
 
 import static com.example.screeners.constants.AppConstants.BROWSER_UA;
 import static com.example.screeners.constants.AppConstants.BULL_CHECK_STRIKES_EACH_SIDE;
+import static com.example.screeners.constants.AppConstants.BUYABLE_MAX_PICKS;
 import static com.example.screeners.constants.AppConstants.CHAIN_TTL;
 import static com.example.screeners.constants.AppConstants.INTRADAY_TTL;
+import static com.example.screeners.constants.AppConstants.IST;
 import static com.example.screeners.constants.AppConstants.QUOTE_TTL;
 import static com.example.screeners.constants.AppConstants.YAHOO_RANGES;
 
@@ -12,26 +14,38 @@ import java.net.CookieManager;
 import java.net.CookiePolicy;
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 
 import com.example.screeners.constants.APIConstants;
+import com.example.screeners.dtos.AscendingContinuousPatternResult;
 import com.example.screeners.dtos.BearishRectangleResult;
+import com.example.screeners.dtos.BuyableNowResult;
+import com.example.screeners.dtos.BuyablePick;
 import com.example.screeners.dtos.CupAndHandleResult;
 import com.example.screeners.dtos.InvertedCupAndHandleResult;
 import com.example.screeners.dtos.OptionChain;
 import com.example.screeners.dtos.OptionLeg;
+import com.example.screeners.dtos.OptionSide;
 import com.example.screeners.dtos.OptionStrike;
 import com.example.screeners.dtos.RoundedTopResult;
 import com.example.screeners.service.IndexQuoteService;
 import com.example.screeners.util.BearishPatternFilter;
 import com.example.screeners.util.BullishPatternFilter;
+import com.example.screeners.util.BuyableNowFilter;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -136,6 +150,8 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 	private final Map<String, Cached<List<Double>>> intradayCache = new ConcurrentHashMap<>();
 	private final Map<String, Cached<List<List<Double>>>> optionTickCache = new ConcurrentHashMap<>();
 	private volatile boolean nseWarmedUp;
+
+	private static final DateTimeFormatter AS_OF = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
 
 
@@ -258,6 +274,89 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 		return BullishPatternFilter.filterOutCupAndHandle(filtered, bullish, bearish);
 	}
 
+	@Override
+	public BuyableNowResult buyableNow(String expiry, int timeframeMinutes, Set<TrendPattern> patterns,
+			int cutoffMinutes) throws IOException {
+		LocalDateTime now = LocalDateTime.now(IST);
+		String asOf = now.format(AS_OF);
+		Optional<String> closed = BuyableNowFilter.closedReason(now, cutoffMinutes);
+		if (closed.isPresent()) {
+			return BuyableNowResult.closed(closed.get(), asOf, timeframeMinutes);
+		}
+
+		OptionChain chain = getNiftyOptionChain(expiry);
+		if (chain.strikes() == null || chain.strikes().isEmpty()) {
+			return new BuyableNowResult(true, "NSE returned an empty option chain", asOf, timeframeMinutes,
+					chain.expiry(), chain.underlyingValue(), 0, List.of(), Map.of());
+		}
+		// 6. Index trend agrees: the same filter the Nifty Strikes page uses, unchanged.
+		OptionChain allowed = filterByNiftyTrend(chain, timeframeMinutes, patterns);
+		Map<Integer, OptionStrike> allowedByStrike = new HashMap<>();
+		allowed.strikes().forEach(s -> allowedByStrike.put(s.strike(), s));
+
+		int atm = BullishPatternFilter.atmIndex(chain);
+		int from = Math.max(0, atm - BULL_CHECK_STRIKES_EACH_SIDE);
+		int to = Math.min(chain.strikes().size() - 1, atm + BULL_CHECK_STRIKES_EACH_SIDE);
+
+		Map<String, Integer> rejections = new HashMap<>();
+		List<BuyablePick> candidates = new ArrayList<>();
+		int checked = 0;
+		for (OptionStrike strike : chain.strikes().subList(from, to + 1)) {
+			OptionStrike kept = allowedByStrike.get(strike.strike());
+			for (OptionSide side : OptionSide.values()) {
+				if (side.of(strike) == null) {
+					continue;
+				}
+				checked++;
+				OptionLeg leg = kept == null ? null : side.of(kept);
+				if (leg == null) {
+					rejections.merge(side == OptionSide.CALL ? "Calls ruled out by a bearish Nifty pattern"
+							: "Puts ruled out by a bullish Nifty pattern", 1, Integer::sum);
+					continue;
+				}
+				// 5. Cheapest checks first, so an illiquid contract never costs an NSE chart request.
+				Optional<String> quoteProblem = BuyableNowFilter.quoteRejection(leg);
+				if (quoteProblem.isPresent()) {
+					rejections.merge(quoteProblem.get(), 1, Integer::sum);
+					continue;
+				}
+				BuyableNowFilter.Evaluation evaluation;
+				try {
+					// Both read the same cached ticks: one NSE request per contract.
+					AscendingContinuousPatternResult pattern = BullishPatternFilter.ascendingContinuousTrianglePattern(
+							strike, side, this, timeframeMinutes);
+					evaluation = BuyableNowFilter.evaluate(strike.strike(), side, leg, pattern,
+							getOptionLastTickTime(leg.identifier()), now, timeframeMinutes);
+				}
+				catch (IOException | RuntimeException e) {
+					evaluation = BuyableNowFilter.Evaluation.reject("Premium chart unavailable");
+				}
+				if (evaluation.accepted()) {
+					candidates.add(evaluation.pick());
+				}
+				else {
+					rejections.merge(evaluation.rejection(), 1, Integer::sum);
+				}
+			}
+		}
+
+		List<BuyablePick> picks = BuyableNowFilter.rank(candidates, BUYABLE_MAX_PICKS);
+		String message = picks.isEmpty()
+				? "Nothing is buyable right now: none of the " + checked + " contracts near the money passed every check"
+				: picks.size() + " of " + checked + " contracts near the money are buyable right now";
+		return new BuyableNowResult(true, message, asOf, timeframeMinutes, chain.expiry(), chain.underlyingValue(),
+				checked, picks, sortedByCount(rejections));
+	}
+
+	/** Most common reason first. */
+	private static Map<String, Integer> sortedByCount(Map<String, Integer> counts) {
+		Map<String, Integer> sorted = new LinkedHashMap<>();
+		counts.entrySet().stream()
+				.sorted(Map.Entry.<String, Integer>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey()))
+				.forEach(e -> sorted.put(e.getKey(), e.getValue()));
+		return sorted;
+	}
+
 	/**
 	 * Keeps only the contracts near the money whose own live premium chart shows an ascending
 	 * continuous pattern (see {@link BullishPatternFilter#filterAscendingContinuousTrianglePattern}).
@@ -354,6 +453,23 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 			}
 		}
 		return List.copyOf(closes);
+	}
+
+	@Override
+	public Optional<LocalDateTime> getOptionLastTickTime(String identifier) throws IOException {
+		if (identifier == null || identifier.isBlank()) {
+			throw new IllegalArgumentException("identifier is required");
+		}
+		List<List<Double>> ticks = getOptionTicks(identifier.trim());
+		for (int i = ticks.size() - 1; i >= 0; i--) {
+			List<Double> tick = ticks.get(i);
+			if (tick != null && !tick.isEmpty() && tick.get(0) != null) {
+				// IST wall-clock time written as if UTC (see getOptionIntradayCloses), so read it back as UTC.
+				return Optional.of(LocalDateTime.ofInstant(Instant.ofEpochMilli(tick.get(0).longValue()),
+						ZoneOffset.UTC));
+			}
+		}
+		return Optional.empty();
 	}
 
 	/** Raw intraday ticks for one contract from NSE, cached briefly and shared by all timeframes. */

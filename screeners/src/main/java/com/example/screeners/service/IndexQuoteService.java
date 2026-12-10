@@ -1,14 +1,18 @@
 package com.example.screeners.service;
 
 import java.io.IOException;
+import java.time.LocalDateTime;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
+import com.example.screeners.dtos.BuyableNowResult;
 import com.example.screeners.dtos.OptionChain;
 import com.example.screeners.util.BearishPatternFilter;
 import com.example.screeners.util.BullishPatternFilter;
+import com.example.screeners.util.BuyableNowFilter;
 
 /**
  * Provides live quotes and option chains for the supported market indices.
@@ -90,6 +94,14 @@ public interface IndexQuoteService {
 	List<Double> getOptionIntradayCloses(String identifier, int timeframeMinutes) throws IOException;
 
 	/**
+	 * Time of one contract's latest premium tick as IST wall-clock time; empty when NSE returned no valid tick.
+	 * Reads the same cached ticks as {@link #getOptionIntradayCloses}, so calling both costs one NSE request.
+	 *
+	 * @throws IllegalArgumentException for a blank identifier
+	 */
+	Optional<LocalDateTime> getOptionLastTickTime(String identifier) throws IOException;
+
+	/**
 	 * All option listings of an NSE index for one expiry (nearest when null or blank).
 	 *
 	 * @param nseSymbol NSE index symbol, e.g. {@code NIFTY} or {@code BANKNIFTY}
@@ -143,6 +155,27 @@ public interface IndexQuoteService {
 	 */
 	OptionChain bestNiftyStrike(String expiry, int timeframeMinutes, Set<TrendPattern> patterns,
 			boolean requireTriangle) throws IOException;
+
+	/**
+	 * A short, ranked list of Nifty option contracts that can be bought right now, each with entry, stop-loss and
+	 * target. A contract qualifies only when all of these hold (see {@link BuyableNowFilter}):
+	 * <ol>
+	 * <li>it is a weekday inside NSE's session and more than {@code cutoffMinutes} before the close; otherwise the
+	 * list is empty and nothing is fetched;</li>
+	 * <li>its latest premium tick is at most two candles old;</li>
+	 * <li>its premium chart shows an ascending triangle with a confirmed breakout;</li>
+	 * <li>the latest close has used at most half of the triangle's height above resistance;</li>
+	 * <li>it is liquid and cheap to trade: volume, open interest, a two-sided quote, a tight spread and a
+	 * minimum premium;</li>
+	 * <li>Nifty's own chart doesn't rule its side out (the same filter as {@link #bestNiftyStrike});</li>
+	 * <li>reward:risk, buying at the ask with the stop at the broken resistance, is at least 1.5.</li>
+	 * </ol>
+	 *
+	 * @param patterns      Nifty chart patterns used for rule 6; an empty set skips it
+	 * @param cutoffMinutes no new entries this many minutes before the close
+	 */
+	BuyableNowResult buyableNow(String expiry, int timeframeMinutes, Set<TrendPattern> patterns, int cutoffMinutes)
+			throws IOException;
 
 	/** {@link #bestNiftyStrike(String, int)} on the 1-minute chart. */
 	default OptionChain bestNiftyStrike(String expiry) throws IOException {
