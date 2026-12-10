@@ -10,7 +10,6 @@ export default function App() {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   const [tab, setTab] = useState('live')
-  const [ft, setFt] = useState(null)
 
   useEffect(() => {
     fetch('/api/config')
@@ -37,14 +36,6 @@ export default function App() {
   }, [timeframe])
 
   useEffect(() => {
-    if (config?.dataSource !== 'flattrade') return undefined
-    const check = () => fetch('/api/flattrade/status').then((r) => r.json()).then(setFt).catch(() => {})
-    check()
-    const id = setInterval(check, 30000)
-    return () => clearInterval(id)
-  }, [config])
-
-  useEffect(() => {
     load()
     const id = setInterval(load, REFRESH_SECONDS * 1000)
     return () => clearInterval(id)
@@ -68,22 +59,11 @@ export default function App() {
         </div>
       </header>
 
-      {data?.dataSource === 'simulated' && (
-        <div className="banner">
-          Simulated market data - demonstration signals only, not tradable prices.
-        </div>
-      )}
-      {data?.dataSource === 'flattrade' && (
-        <div className="banner ok">
-          Live exchange quotes via Flattrade (bid/ask, volume, last trade time).
-          {ft && !ft.active && (
-            <>
-              {' '}Not logged in today:{' '}
-              {ft.loginUrl ? <a href={ft.loginUrl} target="_blank" rel="noreferrer">log in to Flattrade</a> : ft.error}
-            </>
-          )}
-        </div>
-      )}
+      <div className="banner">
+        Index data is live from Yahoo Finance (may be delayed). Yahoo has no NSE/BSE option quotes, so option
+        premiums are modeled with Black-Scholes using India VIX; liquidity, spread and open-interest checks cannot
+        be applied. Confirm every price with your broker.
+      </div>
       {error && <div className="banner error">Backend error: {error}</div>}
 
       <nav className="tabs">

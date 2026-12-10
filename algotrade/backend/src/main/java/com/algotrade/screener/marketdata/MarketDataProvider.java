@@ -10,7 +10,7 @@ import java.util.List;
 
 /**
  * Source of market data. Implement this against a broker/exchange feed (Zerodha Kite, Upstox,
- * Angel One, Dhan, ...) for live use; the bundled implementation is a simulator.
+ * Angel One, Dhan, ...) for live use; the bundled implementation is Yahoo Finance with modeled option premiums.
  */
 public interface MarketDataProvider {
 
