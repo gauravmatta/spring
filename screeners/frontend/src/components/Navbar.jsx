@@ -1,4 +1,4 @@
-export default function Navbar({ tabs, active, onChange }) {
+export default function Navbar({ tabs, labels = {}, active, onChange }) {
   return (
     <nav className="navbar">
       {tabs.map((tab) => (
@@ -8,7 +8,7 @@ export default function Navbar({ tabs, active, onChange }) {
           className={tab === active ? 'nav-item active' : 'nav-item'}
           onClick={() => onChange(tab)}
         >
-          {tab}
+          {labels[tab] ?? tab}
         </button>
       ))}
     </nav>

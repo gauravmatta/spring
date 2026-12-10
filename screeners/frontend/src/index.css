@@ -248,3 +248,34 @@ tr.atm {
 .small-chg {
   font-size: 0.8rem;
 }
+
+/* Buyable Now */
+.chain.picks td {
+  white-space: nowrap;
+}
+
+.rejections,
+.rules {
+  margin-top: 16px;
+  padding: 10px 14px;
+  background: #fff;
+  border: 1px solid #d5dbe1;
+  border-radius: 8px;
+}
+
+.rejections summary,
+.rules summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.rejections ul,
+.rules ol {
+  margin: 8px 0 4px;
+  padding-left: 22px;
+}
+
+.rejections li,
+.rules li {
+  margin-bottom: 4px;
+}

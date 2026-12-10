@@ -281,13 +281,14 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 		String asOf = now.format(AS_OF);
 		Optional<String> closed = BuyableNowFilter.closedReason(now, cutoffMinutes);
 		if (closed.isPresent()) {
-			return BuyableNowResult.closed(closed.get(), asOf, timeframeMinutes);
+			return BuyableNowResult.closed(closed.get(), asOf, timeframeMinutes, cutoffMinutes);
 		}
+		BuyableNowResult.Rules rules = BuyableNowResult.Rules.current(cutoffMinutes);
 
 		OptionChain chain = getNiftyOptionChain(expiry);
 		if (chain.strikes() == null || chain.strikes().isEmpty()) {
 			return new BuyableNowResult(true, "NSE returned an empty option chain", asOf, timeframeMinutes,
-					chain.expiry(), chain.underlyingValue(), 0, List.of(), Map.of());
+					chain.expiry(), chain.underlyingValue(), 0, List.of(), Map.of(), rules);
 		}
 		// 6. Index trend agrees: the same filter the Nifty Strikes page uses, unchanged.
 		OptionChain allowed = filterByNiftyTrend(chain, timeframeMinutes, patterns);
@@ -345,7 +346,7 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 				? "Nothing is buyable right now: none of the " + checked + " contracts near the money passed every check"
 				: picks.size() + " of " + checked + " contracts near the money are buyable right now";
 		return new BuyableNowResult(true, message, asOf, timeframeMinutes, chain.expiry(), chain.underlyingValue(),
-				checked, picks, sortedByCount(rejections));
+				checked, picks, sortedByCount(rejections), rules);
 	}
 
 	/** Most common reason first. */
