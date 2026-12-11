@@ -20,17 +20,17 @@ public class ScreenerProperties {
     private int noEntryLastMinutes = 15;
 
     // Index breakout
-    private int breakoutLookback = 20;
-    private int breakoutValidCandles = 2;
-    private double breakoutBufferAtr = 0.10;
-    private double minBodyRatio = 0.5;
+    private int breakoutLookback = 12;
+    private int breakoutValidCandles = 3;
+    private double breakoutBufferAtr = 0.05;
+    private double minBodyRatio = 0.4;
     private double volumeMultiple = 1.2;
 
     // Not chasing
-    private double maxExtensionAtr = 1.0;
-    private double maxRsi = 75;
+    private double maxExtensionAtr = 1.5;
+    private double maxRsi = 80;
     /** Index may be at most this fraction of the consolidation height beyond the breakout level. */
-    private double maxExtensionHeightPct = 0.5;
+    private double maxExtensionHeightPct = 0.75;
 
     // Liquidity / cost
     private double minPremium = 20;
@@ -44,7 +44,7 @@ public class ScreenerProperties {
 
     // Option premium breakout
     private int premiumLookback = 10;
-    private double maxPremiumExtensionAtr = 1.5;
+    private double maxPremiumExtensionAtr = 2.5;
 
     // Risk / reward
     private double stopAtr = 0.5;
