@@ -36,17 +36,19 @@ public record BuyableNowResult(boolean marketOpen, String message, String asOf, 
 	/** Thresholds and score weights; percentages are 0..100. */
 	public record Rules(int cutoffMinutes, int maxTickAgeCandles, double maxMovePct, long minVolume, long minOpenInterest,
 			double maxSpreadPct, double minPremium, double minRewardRisk, double weightRewardRisk,
-			double weightLiquidity, double weightSpread, double weightExtension) {
+			double weightLiquidity, double weightSpread, double weightExtension, int breakoutWithinCandles) {
 
-		public static Rules current(int cutoffMinutes) {
+		/** @param breakoutWithinCandles the breakout may be on any of this many latest candles */
+		public static Rules current(int cutoffMinutes, int breakoutWithinCandles) {
 			return new Rules(cutoffMinutes, MAX_TICK_AGE_CANDLES, MAX_CHASE_FRACTION * 100, MIN_VOLUME, MIN_OI,
 					MAX_SPREAD_PCT * 100, MIN_PREMIUM, MIN_REWARD_RISK, W_REWARD_RISK * 100, W_LIQUIDITY * 100,
-					W_SPREAD * 100, W_EXTENSION * 100);
+					W_SPREAD * 100, W_EXTENSION * 100, breakoutWithinCandles);
 		}
 	}
 
-	public static BuyableNowResult closed(String message, String asOf, int timeframe, int cutoffMinutes) {
+	public static BuyableNowResult closed(String message, String asOf, int timeframe, int cutoffMinutes,
+			int breakoutWithinCandles) {
 		return new BuyableNowResult(false, message, asOf, timeframe, null, null, 0, List.of(), Map.of(),
-				Rules.current(cutoffMinutes));
+				Rules.current(cutoffMinutes, breakoutWithinCandles));
 	}
 }

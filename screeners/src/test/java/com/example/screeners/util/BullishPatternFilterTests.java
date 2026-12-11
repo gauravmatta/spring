@@ -59,6 +59,49 @@ class BullishPatternFilterTests {
 	}
 
 	@Test
+	void breakoutOnLatestCandleReportsOneCandleAgo() {
+		List<Double> closes = triangle();
+		closes.add(104.0);
+
+		AscendingContinuousPatternResult result = BullishPatternFilter.ascendingContinuousTrianglePattern("ID", closes, 3);
+
+		assertThat(result.breakoutConfirmed()).isTrue();
+		assertThat(result.breakoutCandlesAgo()).isEqualTo(1);
+	}
+
+	@Test
+	void earlierBreakoutStillHoldingCountsOnlyWithinTheWindow() {
+		List<Double> closes = triangle();
+		closes.add(104.0); // breakout
+		closes.add(106.0);
+		closes.add(105.0); // latest: breakout was 3 candles ago
+
+		assertThat(BullishPatternFilter.ascendingContinuousTrianglePattern("ID", closes, 1).breakoutConfirmed())
+				.isFalse();
+		assertThat(BullishPatternFilter.ascendingContinuousTrianglePattern("ID", closes, 2).breakoutConfirmed())
+				.isFalse();
+
+		AscendingContinuousPatternResult result = BullishPatternFilter.ascendingContinuousTrianglePattern("ID", closes, 3);
+		assertThat(result.detected()).isTrue();
+		assertThat(result.breakoutConfirmed()).isTrue();
+		assertThat(result.breakoutCandlesAgo()).isEqualTo(3);
+		assertThat(result.resistance()).isEqualTo(100.0);
+		assertThat(result.target()).isEqualTo(120.0);
+		assertThat(result.lastClose()).isEqualTo(105.0);
+	}
+
+	@Test
+	void breakoutThatFellBackBelowResistanceIsNotCounted() {
+		List<Double> closes = triangle();
+		closes.add(104.0); // breakout
+		closes.add(99.0); // back inside the triangle: a failed breakout
+
+		AscendingContinuousPatternResult result = BullishPatternFilter.ascendingContinuousTrianglePattern("ID", closes, 3);
+
+		assertThat(result.breakoutConfirmed()).isFalse();
+	}
+
+	@Test
 	void rejectsFallingLows() {
 		List<Double> closes = zigzag(85, 100, 92, 100, 86, 100, 80, 95);
 		closes.add(99.0);

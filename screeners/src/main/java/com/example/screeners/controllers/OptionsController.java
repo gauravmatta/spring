@@ -1,6 +1,8 @@
 package com.example.screeners.controllers;
 
+import static com.example.screeners.constants.AppConstants.DEFAULT_BREAKOUT_CANDLES;
 import static com.example.screeners.constants.AppConstants.LAST_ENTRY_CUTOFF_MIN;
+import static com.example.screeners.constants.AppConstants.MAX_BREAKOUT_CANDLES;
 import static com.example.screeners.constants.AppConstants.MAX_LAST_ENTRY_CUTOFF_MIN;
 import static com.example.screeners.constants.AppConstants.STRIKES_EACH_SIDE;
 import static com.example.screeners.constants.AppConstants.TIMEFRAMES;
@@ -138,12 +140,15 @@ public class OptionsController {
 	 * @param timeframe candle size in minutes the premium and Nifty charts are checked on
 	 * @param patterns  Nifty chart patterns that may rule out calls or puts, as for {@code /nifty/best}
 	 * @param cutoff    no new entries this many minutes before the 15:30 close
+	 * @param breakout  the breakout may be on any of this many latest candles, 1 to
+	 *                  {@link com.example.screeners.constants.AppConstants#MAX_BREAKOUT_CANDLES}; 1 means the latest only
 	 */
 	@GetMapping(APIConstants.OPTIONS_NIFTY_BUYABLE_NOW)
 	public BuyableNowResult buyableNow(@RequestParam(required = false) String expiry,
 			@RequestParam(defaultValue = "5") int timeframe,
 			@RequestParam(required = false) String patterns,
-			@RequestParam(defaultValue = "" + LAST_ENTRY_CUTOFF_MIN) int cutoff) {
+			@RequestParam(defaultValue = "" + LAST_ENTRY_CUTOFF_MIN) int cutoff,
+			@RequestParam(defaultValue = "" + DEFAULT_BREAKOUT_CANDLES) int breakout) {
 		if (!TIMEFRAMES.contains(timeframe)) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
 					"timeframe must be one of " + new TreeSet<>(TIMEFRAMES) + " minutes");
@@ -152,9 +157,13 @@ public class OptionsController {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
 					"cutoff must be between 0 and " + MAX_LAST_ENTRY_CUTOFF_MIN + " minutes");
 		}
+		if (breakout < 1 || breakout > MAX_BREAKOUT_CANDLES) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+					"breakout must be between 1 and " + MAX_BREAKOUT_CANDLES + " candles");
+		}
 		Set<TrendPattern> selected = parsePatterns(patterns);
 		try {
-			return quotes.buyableNow(expiry, timeframe, selected, cutoff);
+			return quotes.buyableNow(expiry, timeframe, selected, cutoff, breakout);
 		}
 		catch (IOException | RuntimeException e) {
 			throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,

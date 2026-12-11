@@ -109,6 +109,10 @@ public final class AppConstants {
 	public static final int LAST_ENTRY_CUTOFF_MIN = 15;
 	/** Largest {@code cutoff} accepted, so a typo can't silently close the whole session. */
 	public static final int MAX_LAST_ENTRY_CUTOFF_MIN = 120;
+	/** Default for the {@code breakout} request parameter: the breakout must be on the latest candle. */
+	public static final int DEFAULT_BREAKOUT_CANDLES = 1;
+	/** Largest {@code breakout} accepted: a breakout on any of the last 3 candles that is still holding. */
+	public static final int MAX_BREAKOUT_CANDLES = 3;
 	/** The latest premium tick may be at most this many candles of the chosen timeframe old. */
 	public static final int MAX_TICK_AGE_CANDLES = 2;
 	/** Not chasing: the latest close may have used at most this share of the pattern's height above resistance. */

@@ -276,14 +276,14 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 
 	@Override
 	public BuyableNowResult buyableNow(String expiry, int timeframeMinutes, Set<TrendPattern> patterns,
-			int cutoffMinutes) throws IOException {
+			int cutoffMinutes, int breakoutWithinCandles) throws IOException {
 		LocalDateTime now = LocalDateTime.now(IST);
 		String asOf = now.format(AS_OF);
 		Optional<String> closed = BuyableNowFilter.closedReason(now, cutoffMinutes);
 		if (closed.isPresent()) {
-			return BuyableNowResult.closed(closed.get(), asOf, timeframeMinutes, cutoffMinutes);
+			return BuyableNowResult.closed(closed.get(), asOf, timeframeMinutes, cutoffMinutes, breakoutWithinCandles);
 		}
-		BuyableNowResult.Rules rules = BuyableNowResult.Rules.current(cutoffMinutes);
+		BuyableNowResult.Rules rules = BuyableNowResult.Rules.current(cutoffMinutes, breakoutWithinCandles);
 
 		OptionChain chain = getNiftyOptionChain(expiry);
 		if (chain.strikes() == null || chain.strikes().isEmpty()) {
@@ -325,7 +325,7 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 				try {
 					// Both read the same cached ticks: one NSE request per contract.
 					AscendingContinuousPatternResult pattern = BullishPatternFilter.ascendingContinuousTrianglePattern(
-							strike, side, this, timeframeMinutes);
+							strike, side, this, timeframeMinutes, breakoutWithinCandles);
 					evaluation = BuyableNowFilter.evaluate(strike.strike(), side, leg, pattern,
 							getOptionLastTickTime(leg.identifier()), now, timeframeMinutes);
 				}

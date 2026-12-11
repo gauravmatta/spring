@@ -29,7 +29,7 @@ class BuyableNowFilterTests {
 	/** Resistance 100, height 20, target 120. */
 	private static AscendingContinuousPatternResult breakout(double lastClose) {
 		return new AscendingContinuousPatternResult("ID", true, true, 100, List.of(80.0, 86.0, 92.0), 120, lastClose,
-				"breakout");
+				"breakout", 1);
 	}
 
 	private static BuyableNowFilter.Evaluation evaluate(OptionLeg leg, AscendingContinuousPatternResult pattern,
@@ -104,6 +104,7 @@ class BuyableNowFilterTests {
 		assertThat(pick.rewardRisk()).isEqualTo(3.76);
 		assertThat(pick.movePct()).isEqualTo(20.0);
 		assertThat(pick.lastTickTime()).isEqualTo("10:29:00");
+		assertThat(pick.breakoutCandlesAgo()).isEqualTo(1);
 	}
 
 	@Test
@@ -118,7 +119,7 @@ class BuyableNowFilterTests {
 	@Test
 	void formingOrMissingPatternIsRejected() {
 		AscendingContinuousPatternResult forming = new AscendingContinuousPatternResult("ID", true, false, 100,
-				List.of(80.0, 86.0, 92.0), 120, 99, "forming");
+				List.of(80.0, 86.0, 92.0), 120, 99, "forming", 0);
 		assertThat(evaluate(liquid(), forming, THU_1030).rejection()).isEqualTo("Triangle still forming, no breakout");
 		assertThat(evaluate(liquid(), AscendingContinuousPatternResult.notDetected("ID", 99, "none"), THU_1030)
 				.rejection()).isEqualTo("No ascending triangle");
@@ -154,7 +155,7 @@ class BuyableNowFilterTests {
 
 	private static BuyablePick pick(int strike, double rr, long volume, long oi, double spreadPct, double movePct) {
 		return new BuyablePick(strike, "CE", "ID" + strike, 0, 0, 0, rr, 0, 0, 0, spreadPct, volume, oi, 0, movePct,
-				"10:29:00", 0);
+				"10:29:00", 0, 1);
 	}
 
 	@Test

@@ -7,6 +7,9 @@ const TIMEFRAME_OPTIONS_MIN = [1, 5, 15, 30]
 /** Minutes before the 15:30 close after which no new entries are suggested. */
 const CUTOFF_OPTIONS_MIN = [0, 15, 30, 45, 60]
 
+/** How many of the latest candles the breakout may be on; the backend accepts 1 to 3. */
+const BREAKOUT_OPTIONS = [1, 2, 3]
+
 const fmt = (n, digits = 2) =>
   Number(n).toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits })
 
@@ -24,7 +27,13 @@ function Rules({ rules: r }) {
           NSE is open (weekdays 09:15–15:30 IST) and it is not the last {r.cutoffMinutes} minutes of the session.
         </li>
         <li>The contract's latest premium tick is no older than {r.maxTickAgeCandles} candles.</li>
-        <li>Its premium chart shows an ascending triangle with the latest close above resistance.</li>
+        <li>
+          Its premium chart shows an ascending triangle that broke out above resistance{' '}
+          {r.breakoutWithinCandles > 1
+            ? `on one of the last ${r.breakoutWithinCandles} candles, with every close since still above it`
+            : 'on the latest candle'}
+          .
+        </li>
         <li>
           The close has used at most {num(r.maxMovePct)}% of the move to the target (target = resistance + triangle
           height).
@@ -48,6 +57,7 @@ function Rules({ rules: r }) {
 export default function BuyableNow() {
   const [refreshMin, setRefreshMin] = useState(5)
   const [cutoff, setCutoff] = useState(15)
+  const [breakout, setBreakout] = useState(1)
   const [reload, setReload] = useState(0)
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
@@ -57,7 +67,11 @@ export default function BuyableNow() {
   // Fetch now, then every `refreshMin` minutes. The previous result stays on screen while reloading.
   useEffect(() => {
     const controller = new AbortController()
-    const params = new URLSearchParams({ timeframe: String(refreshMin), cutoff: String(cutoff) })
+    const params = new URLSearchParams({
+      timeframe: String(refreshMin),
+      cutoff: String(cutoff),
+      breakout: String(breakout),
+    })
     const url = `/api/options/nifty/buyable-now?${params}`
 
     const load = () => {
@@ -86,7 +100,7 @@ export default function BuyableNow() {
       controller.abort()
       clearInterval(timer)
     }
-  }, [refreshMin, cutoff, reload])
+  }, [refreshMin, cutoff, breakout, reload])
 
   const picks = data?.picks ?? []
   const rejections = Object.entries(data?.rejections ?? {})
@@ -119,6 +133,16 @@ export default function BuyableNow() {
             ))}
           </select>
         </label>
+        <label>
+          Breakout on last{' '}
+          <select value={breakout} onChange={(e) => setBreakout(Number(e.target.value))}>
+            {BREAKOUT_OPTIONS.map((n) => (
+              <option key={n} value={n}>
+                {n} {n === 1 ? 'candle' : 'candles'}
+              </option>
+            ))}
+          </select>
+        </label>
         <button type="button" onClick={() => setReload((n) => n + 1)} disabled={loading}>
           {loading ? 'Loading…' : 'Refresh'}
         </button>
@@ -147,6 +171,7 @@ export default function BuyableNow() {
                     <th className="num">Move used</th>
                     <th className="num">Volume</th>
                     <th className="num">OI</th>
+                    <th className="num">Breakout</th>
                     <th className="num">Last tick</th>
                     <th className="num">Score</th>
                   </tr>
@@ -170,6 +195,9 @@ export default function BuyableNow() {
                       <td className="num">{fmt(p.movePct, 0)}%</td>
                       <td className="num">{fmtInt(p.volume)}</td>
                       <td className="num">{fmtInt(p.openInterest)}</td>
+                      <td className="num">
+                        {p.breakoutCandlesAgo === 1 ? 'Latest candle' : `${p.breakoutCandlesAgo} candles ago`}
+                      </td>
                       <td className="num">{p.lastTickTime}</td>
                       <td className="num">{fmt(p.score, 1)}</td>
                     </tr>

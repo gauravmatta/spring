@@ -260,13 +260,23 @@ public final class BullishPatternFilter {
 	 */
 	public static AscendingContinuousPatternResult ascendingContinuousTrianglePattern(OptionStrike strike, OptionSide side,
 			IndexQuoteService quotes, int timeframeMinutes) throws IOException {
+		return ascendingContinuousTrianglePattern(strike, side, quotes, timeframeMinutes, 1);
+	}
+
+	/**
+	 * {@link #ascendingContinuousTrianglePattern(OptionStrike, OptionSide, IndexQuoteService, int)} that accepts a
+	 * breakout up to {@code breakoutWithinCandles} candles ago; see
+	 * {@link #ascendingContinuousTrianglePattern(String, List, int)}.
+	 */
+	public static AscendingContinuousPatternResult ascendingContinuousTrianglePattern(OptionStrike strike, OptionSide side,
+			IndexQuoteService quotes, int timeframeMinutes, int breakoutWithinCandles) throws IOException {
 		OptionLeg leg = strike == null || side == null ? null : side.of(strike);
 		if (leg == null || leg.identifier() == null || leg.identifier().isBlank()) {
 			String which = strike == null ? "strike" : strike.strike() + " " + (side == OptionSide.PUT ? "PE" : "CE");
 			return AscendingContinuousPatternResult.notDetected(null, 0, "No listed contract for " + which);
 		}
 		List<Double> closes = quotes.getOptionIntradayCloses(leg.identifier(), timeframeMinutes);
-		return ascendingContinuousTrianglePattern(leg.identifier(), closes);
+		return ascendingContinuousTrianglePattern(leg.identifier(), closes, breakoutWithinCandles);
 	}
 
 	/**
@@ -280,6 +290,47 @@ public final class BullishPatternFilter {
 	 * hasn't fallen back below the latest higher low.
 	 */
 	public static AscendingContinuousPatternResult ascendingContinuousTrianglePattern(String identifier, List<Double> closes) {
+		return detectTriangle(identifier, closes);
+	}
+
+	/**
+	 * {@link #ascendingContinuousTrianglePattern(String, List)} that also accepts a breakout that happened up to
+	 * {@code breakoutWithinCandles} candles ago.
+	 *
+	 * A breakout {@code k} candles ago means the candle {@code k - 1} before the latest is the first to close above
+	 * resistance, and every close since then is still above it. A breakout that has already fallen back below
+	 * resistance is a failed one and is not reported. The result carries the real latest close, so the "not
+	 * chasing" check still measures how far price has run since.
+	 *
+	 * @param breakoutWithinCandles 1 accepts only a breakout on the latest candle (the plain check), 2 also the
+	 *                              candle before, and so on
+	 */
+	public static AscendingContinuousPatternResult ascendingContinuousTrianglePattern(String identifier,
+			List<Double> closes, int breakoutWithinCandles) {
+		AscendingContinuousPatternResult latest = detectTriangle(identifier, closes);
+		if (latest.breakoutConfirmed() || closes == null) {
+			return latest;
+		}
+		int n = closes.size();
+		for (int ago = 2; ago <= breakoutWithinCandles && ago <= n; ago++) {
+			// The pattern as it looked when the breakout candle was the newest one.
+			AscendingContinuousPatternResult then = detectTriangle(identifier, closes.subList(0, n - ago + 1));
+			if (!then.breakoutConfirmed()) {
+				continue;
+			}
+			boolean holding = closes.subList(n - ago + 1, n).stream().allMatch(c -> c > then.resistance());
+			if (holding) {
+				return new AscendingContinuousPatternResult(identifier, true, true, then.resistance(),
+						then.risingLows(), then.target(), closes.get(n - 1),
+						"Ascending continuous pattern broke out " + ago + " candles ago and is holding above resistance",
+						ago);
+			}
+		}
+		return latest;
+	}
+
+	/** The pattern as of the newest candle; a breakout, if any, is on that candle. */
+	private static AscendingContinuousPatternResult detectTriangle(String identifier, List<Double> closes) {
 		int n = closes == null ? 0 : closes.size();
 		double lastClose = n == 0 ? 0 : closes.get(n - 1);
 		if (n < MIN_CANDLES) {
@@ -352,7 +403,8 @@ public final class BullishPatternFilter {
 		return new AscendingContinuousPatternResult(identifier, true, breakout, resistance, List.copyOf(risingLows),
 				round2(resistance + height), lastClose,
 				breakout ? "Ascending continuous pattern with breakout above resistance"
-						: "Ascending continuous pattern forming; no breakout above resistance yet");
+						: "Ascending continuous pattern forming; no breakout above resistance yet",
+				breakout ? 1 : 0);
 	}
 
 	/**

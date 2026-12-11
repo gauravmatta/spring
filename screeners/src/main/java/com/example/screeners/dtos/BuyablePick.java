@@ -13,13 +13,15 @@ package com.example.screeners.dtos;
  * @param movePct      share of the pattern's height the latest close has already travelled above resistance, in percent
  * @param lastTickTime time of the latest premium tick, IST, {@code HH:mm:ss}
  * @param score        0..100, relative to the other contracts that passed every check in the same request
+ * @param breakoutCandlesAgo which candle first closed above resistance: 1 is the latest candle
  */
 public record BuyablePick(int strike, String side, String identifier, double entry, double stopLoss, double target,
 		double rewardRisk, double lastPrice, double bid, double ask, double spreadPct, long volume,
-		long openInterest, double resistance, double movePct, String lastTickTime, double score) {
+		long openInterest, double resistance, double movePct, String lastTickTime, double score,
+		int breakoutCandlesAgo) {
 
 	public BuyablePick withScore(double newScore) {
 		return new BuyablePick(strike, side, identifier, entry, stopLoss, target, rewardRisk, lastPrice, bid, ask,
-				spreadPct, volume, openInterest, resistance, movePct, lastTickTime, newScore);
+				spreadPct, volume, openInterest, resistance, movePct, lastTickTime, newScore, breakoutCandlesAgo);
 	}
 }

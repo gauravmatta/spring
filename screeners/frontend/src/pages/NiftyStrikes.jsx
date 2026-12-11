@@ -43,6 +43,18 @@ function LegCell({ leg, render }) {
 }
 
 function Ltp({ leg }) {
+  // NSE reports a last price of 0 for contracts that haven't traded (typically far from the money).
+  // Show the bid/ask midpoint when both sides are quoted, otherwise a dash, instead of a misleading 0.
+  if (!(leg.lastPrice > 0)) {
+    if (leg.bidPrice > 0 && leg.askPrice > 0) {
+      return (
+        <span className="muted" title="No trade yet: midpoint of bid and ask">
+          {fmt((leg.bidPrice + leg.askPrice) / 2)}
+        </span>
+      )
+    }
+    return <span className="muted" title="No trade or quote yet">—</span>
+  }
   const up = leg.change >= 0
   return (
     <>

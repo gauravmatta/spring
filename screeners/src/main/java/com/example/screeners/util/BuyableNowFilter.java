@@ -166,7 +166,8 @@ public final class BuyableNowFilter {
 		return new Evaluation(new BuyablePick(strike, side == OptionSide.CALL ? "CE" : "PE", leg.identifier(),
 				round2(entry), round2(stop), round2(target), round2(rewardRisk), leg.lastPrice(), leg.bidPrice(),
 				leg.askPrice(), round2(spread(leg) * 100), leg.volume(), leg.openInterest(), round2(resistance),
-				round2(Math.max(0, moved) / height * 100), lastTick.get().toLocalTime().format(TIME), 0), null);
+				round2(Math.max(0, moved) / height * 100), lastTick.get().toLocalTime().format(TIME), 0,
+				pattern.breakoutCandlesAgo()), null);
 	}
 
 	/**

@@ -163,7 +163,8 @@ public interface IndexQuoteService {
 	 * <li>it is a weekday inside NSE's session and more than {@code cutoffMinutes} before the close; otherwise the
 	 * list is empty and nothing is fetched;</li>
 	 * <li>its latest premium tick is at most two candles old;</li>
-	 * <li>its premium chart shows an ascending triangle with a confirmed breakout;</li>
+	 * <li>its premium chart shows an ascending triangle with a confirmed breakout on one of the last
+	 * {@code breakoutWithinCandles} candles, still holding above resistance;</li>
 	 * <li>the latest close has used at most half of the triangle's height above resistance;</li>
 	 * <li>it is liquid and cheap to trade: volume, open interest, a two-sided quote, a tight spread and a
 	 * minimum premium;</li>
@@ -172,10 +173,11 @@ public interface IndexQuoteService {
 	 * </ol>
 	 *
 	 * @param patterns      Nifty chart patterns used for rule 6; an empty set skips it
-	 * @param cutoffMinutes no new entries this many minutes before the close
+	 * @param cutoffMinutes         no new entries this many minutes before the close
+	 * @param breakoutWithinCandles the breakout may be on any of this many latest candles (1 = latest only)
 	 */
-	BuyableNowResult buyableNow(String expiry, int timeframeMinutes, Set<TrendPattern> patterns, int cutoffMinutes)
-			throws IOException;
+	BuyableNowResult buyableNow(String expiry, int timeframeMinutes, Set<TrendPattern> patterns, int cutoffMinutes,
+			int breakoutWithinCandles) throws IOException;
 
 	/** {@link #bestNiftyStrike(String, int)} on the 1-minute chart. */
 	default OptionChain bestNiftyStrike(String expiry) throws IOException {
