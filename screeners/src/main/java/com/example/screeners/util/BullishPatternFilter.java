@@ -10,13 +10,19 @@ import static com.example.screeners.constants.AppConstants.MIN_CUP_DEPTH;
 import static com.example.screeners.constants.AppConstants.MIN_HANDLE_BARS;
 import static com.example.screeners.constants.AppConstants.MIN_HEIGHT;
 import static com.example.screeners.constants.AppConstants.MIN_LOW_RISE;
+import static com.example.screeners.constants.AppConstants.MAX_TRIANGLE_BOTTOM_BARS;
 import static com.example.screeners.constants.AppConstants.MIN_TOUCH_SPAN;
+import static com.example.screeners.constants.AppConstants.MIN_TRIANGLE_BOTTOM_BARS;
+import static com.example.screeners.constants.AppConstants.MIN_TRIANGLE_BOTTOM_DECLINE;
 import static com.example.screeners.constants.AppConstants.PIVOT_SPAN;
 import static com.example.screeners.constants.AppConstants.RESISTANCE_TOLERANCE;
 import static com.example.screeners.constants.AppConstants.RIM_TOLERANCE;
 import static com.example.screeners.constants.AppConstants.SUPPORT_TOLERANCE;
 import static com.example.screeners.constants.AppConstants.TOP_POSITION_MAX;
 import static com.example.screeners.constants.AppConstants.TOP_POSITION_MIN;
+import static com.example.screeners.constants.AppConstants.TRIANGLE_BOTTOM_DECLINE_BARS;
+import static com.example.screeners.constants.AppConstants.TRIANGLE_BOTTOM_PIVOT_SPAN;
+import static com.example.screeners.constants.AppConstants.TRIANGLE_LINE_TOLERANCE;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -28,6 +34,7 @@ import com.example.screeners.dtos.OptionChain;
 import com.example.screeners.dtos.OptionLeg;
 import com.example.screeners.dtos.OptionSide;
 import com.example.screeners.dtos.OptionStrike;
+import com.example.screeners.dtos.TriangleBottomResult;
 import com.example.screeners.service.IndexQuoteService;
 
 /**
@@ -233,6 +240,156 @@ public final class BullishPatternFilter {
 		return best != null ? best : CupAndHandleResult.notDetected(index, lastClose, "No cup and handle found");
 	}
 
+	/**
+	 * Removes the option listings that a triangle bottom on the underlying index rules out.
+	 *
+	 * Like the cup and handle it is bullish: the put (PE) side of every strike is dropped. A triangle is neutral
+	 * until it breaks, so only a confirmed breakout counts; a triangle still forming leaves the chain unchanged.
+	 * The chain is also unchanged when a bearish pattern is detected on the same chart.
+	 *
+	 * @param bearishDetected whether any bearish pattern was detected on the same chart
+	 */
+	public static OptionChain filterOutTriangleBottom(OptionChain chain, TriangleBottomResult pattern,
+			boolean bearishDetected) {
+		if (chain == null || pattern == null || !pattern.breakoutConfirmed() || bearishDetected) {
+			return chain;
+		}
+		List<OptionStrike> remaining = chain.strikes().stream()
+				.filter(strike -> strike.call() != null)
+				.map(strike -> new OptionStrike(strike.strike(), strike.call(), null))
+				.toList();
+		return new OptionChain(chain.symbol(), chain.expiry(), chain.underlyingValue(), chain.timestamp(),
+				chain.expiryDates(), remaining);
+	}
+
+	/**
+	 * Checks an index's live chart for a triangle bottom.
+	 *
+	 * @param index            index key: {@code nifty}, {@code banknifty} or {@code sensex}
+	 * @param quotes           service used to fetch the index's live prices
+	 * @param timeframeMinutes candle size of the chart to check: 1, 5, 15 or 30
+	 * @throws IllegalArgumentException if the index or the timeframe is not supported
+	 * @throws IOException              if the live prices can't be fetched
+	 */
+	public static TriangleBottomResult triangleBottomCheck(String index, IndexQuoteService quotes,
+			int timeframeMinutes) throws IOException {
+		String key = index == null ? "" : index.toLowerCase();
+		IndexQuoteService.Index meta = IndexQuoteService.INDICES.get(key);
+		if (meta == null) {
+			throw new IllegalArgumentException("Unknown index: " + index);
+		}
+		return triangleBottomCheck(key, quotes.getIntradayCloses(meta.yahooSymbol(), timeframeMinutes),
+				timeframeMinutes);
+	}
+
+	/**
+	 * Checks candle closes (oldest first) for a triangle bottom.
+	 *
+	 * The swing highs keep coming lower (at least two) and the swing lows keep coming higher (at least two), so the
+	 * two lines converge. It must follow a decline, and the triangle's first low must be the lowest close since that
+	 * decline's peak: it is a bottom, not a pause on the way down. A close above the falling upper line confirms the
+	 * breakout; until then it is reported as forming, unless price has already fallen out below the rising lower line.
+	 * The latest candle is the possible breakout, so the triangle itself is everything before it.
+	 *
+	 * @param timeframeMinutes candle size of {@code closes}; scales the price limits
+	 */
+	public static TriangleBottomResult triangleBottomCheck(String index, List<Double> closes, int timeframeMinutes) {
+		int n = closes == null ? 0 : closes.size();
+		double lastClose = n == 0 ? 0 : closes.get(n - 1);
+		if (n < MIN_TRIANGLE_BOTTOM_BARS + 2 * TRIANGLE_BOTTOM_PIVOT_SPAN + 2) {
+			return TriangleBottomResult.notDetected(index, lastClose, "Not enough price history: " + n + " closes");
+		}
+
+		double scale = Math.sqrt(Math.max(1, timeframeMinutes));
+		double lineTolerance = TRIANGLE_LINE_TOLERANCE * scale;
+		double minDecline = MIN_TRIANGLE_BOTTOM_DECLINE * scale;
+
+		int from = Math.max(0, n - 1 - MAX_TRIANGLE_BOTTOM_BARS);
+		int to = n - 2;
+		List<Integer> fallingHighs = trailingRun(closes,
+				pivots(closes, from, to, true, TRIANGLE_BOTTOM_PIVOT_SPAN), true);
+		List<Integer> risingLows = trailingRun(closes,
+				pivots(closes, from, to, false, TRIANGLE_BOTTOM_PIVOT_SPAN), false);
+		if (fallingHighs.size() < 2 || risingLows.size() < 2) {
+			return TriangleBottomResult.notDetected(index, lastClose, "No two lower highs and two higher lows");
+		}
+
+		int h0 = fallingHighs.get(0);
+		int h1 = fallingHighs.get(fallingHighs.size() - 1);
+		int l0 = risingLows.get(0);
+		int l1 = risingLows.get(risingLows.size() - 1);
+		double topFirst = closes.get(h0);
+		double lowFirst = closes.get(l0);
+		double upperSlope = (closes.get(h1) - topFirst) / (h1 - h0);
+		double lowerSlope = (closes.get(l1) - lowFirst) / (l1 - l0);
+
+		int start = Math.min(h0, l0);
+		if (Math.max(h1, l1) - start < MIN_TRIANGLE_BOTTOM_BARS) {
+			return TriangleBottomResult.notDetected(index, lastClose, "Triangle is too short");
+		}
+		if (closes.get(l1) >= closes.get(h1)) {
+			return TriangleBottomResult.notDetected(index, lastClose, "Triangle lines have already crossed");
+		}
+
+		// Between its anchors, no close may stray outside the triangle.
+		for (int i = h0; i <= h1; i++) {
+			if (closes.get(i) > (topFirst + upperSlope * (i - h0)) * (1 + lineTolerance)) {
+				return TriangleBottomResult.notDetected(index, lastClose, "Price broke above the falling highs");
+			}
+		}
+		for (int i = l0; i <= l1; i++) {
+			if (closes.get(i) < (lowFirst + lowerSlope * (i - l0)) * (1 - lineTolerance)) {
+				return TriangleBottomResult.notDetected(index, lastClose, "Price broke below the rising lows");
+			}
+		}
+
+		// A bottom: the triangle follows a decline, and its first low is the lowest close since the decline's peak.
+		int peak = indexOfExtreme(closes, Math.max(0, start - TRIANGLE_BOTTOM_DECLINE_BARS), start, true);
+		double peakClose = closes.get(peak);
+		if ((peakClose - lowFirst) / peakClose < minDecline) {
+			return TriangleBottomResult.notDetected(index, lastClose, "No decline before the triangle");
+		}
+		if (extreme(closes, peak, to, false) < lowFirst * (1 - lineTolerance)) {
+			return TriangleBottomResult.notDetected(index, lastClose,
+					"Price made a lower low than the triangle's first low");
+		}
+
+		double upperNow = topFirst + upperSlope * (n - 1 - h0);
+		double lowerNow = lowFirst + lowerSlope * (n - 1 - l0);
+		if (upperNow <= lowerNow) {
+			return TriangleBottomResult.notDetected(index, lastClose, "Triangle has already run out of room");
+		}
+		boolean breakout = lastClose > upperNow;
+		if (!breakout && lastClose < lowerNow * (1 - lineTolerance)) {
+			return TriangleBottomResult.notDetected(index, lastClose, "Price fell out of the triangle");
+		}
+
+		double height = (topFirst + upperSlope * (start - h0)) - (lowFirst + lowerSlope * (start - l0));
+		return new TriangleBottomResult(index, true, breakout, round2(upperNow), round2(lowerNow),
+				round2(upperNow + height), lastClose,
+				breakout ? "Triangle bottom with breakout above the falling highs"
+						: "Triangle bottom forming; no breakout above the falling highs yet");
+	}
+
+	/**
+	 * The latest run of pivots that keeps going the same way: each swing high lower than the one before
+	 * ({@code falling}), or each swing low higher.
+	 */
+	private static List<Integer> trailingRun(List<Double> closes, List<Integer> pivots, boolean falling) {
+		int first = pivots.size() - 1;
+		while (first > 0) {
+			double before = closes.get(pivots.get(first - 1));
+			double after = closes.get(pivots.get(first));
+			if (falling ? before > after : before < after) {
+				first--;
+			}
+			else {
+				break;
+			}
+		}
+		return pivots.subList(Math.max(first, 0), pivots.size());
+	}
+
 	private static int indexOfExtreme(List<Double> values, int from, int to, boolean highest) {
 		int best = from;
 		for (int i = from + 1; i <= to; i++) {
@@ -413,14 +570,19 @@ public final class BullishPatternFilter {
 	 * that many candles on each side, so the edges of the range can't be pivots.
 	 */
 	private static List<Integer> pivots(List<Double> closes, int from, int to, boolean highs) {
+		return pivots(closes, from, to, highs, PIVOT_SPAN);
+	}
+
+	/** {@link #pivots(List, int, int, boolean)} comparing {@code span} candles on each side. */
+	private static List<Integer> pivots(List<Double> closes, int from, int to, boolean highs, int span) {
 		List<Integer> result = new ArrayList<>();
-		for (int i = from + PIVOT_SPAN; i <= to - PIVOT_SPAN; i++) {
+		for (int i = from + span; i <= to - span; i++) {
 			double v = closes.get(i);
 			boolean pivot = true;
-			for (int j = i - PIVOT_SPAN; j < i && pivot; j++) {
+			for (int j = i - span; j < i && pivot; j++) {
 				pivot = highs ? v > closes.get(j) : v < closes.get(j);
 			}
-			for (int j = i + 1; j <= i + PIVOT_SPAN && pivot; j++) {
+			for (int j = i + 1; j <= i + span && pivot; j++) {
 				pivot = highs ? v >= closes.get(j) : v <= closes.get(j);
 			}
 			if (pivot) {

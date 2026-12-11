@@ -12,6 +12,8 @@ import com.example.screeners.dtos.OptionChain;
 import com.example.screeners.dtos.OptionLeg;
 import com.example.screeners.dtos.OptionSide;
 import com.example.screeners.dtos.OptionStrike;
+import com.example.screeners.dtos.TriangleBottomResult;
+import com.example.screeners.service.IndexQuoteService;
 import org.junit.jupiter.api.Test;
 
 class BullishPatternFilterTests {
@@ -137,6 +139,93 @@ class BullishPatternFilterTests {
 
 		assertThat(result.detected()).isFalse();
 		assertThat(result.message()).contains("Not enough price history");
+	}
+
+	// ---- Triangle bottom (on the index's chart) ----
+
+	/**
+	 * A decline from 26000 that flattens into a triangle: highs 26000, 25970, 25940, 25910 (falling 5 a candle),
+	 * lows 25800, 25815, 25830, 25845 (rising 2.5 a candle). Ends inside the triangle at 25870.
+	 */
+	private static List<Double> triangleBottom() {
+		return zigzag(25950, 26000, 25800, 25970, 25815, 25940, 25830, 25910, 25845, 25870);
+	}
+
+	@Test
+	void detectsTriangleBottomBreakout() {
+		List<Double> closes = triangleBottom();
+		closes.add(25900.0);
+
+		TriangleBottomResult result = BullishPatternFilter.triangleBottomCheck("nifty", closes, 1);
+
+		assertThat(result.detected()).isTrue();
+		assertThat(result.breakoutConfirmed()).isTrue();
+		assertThat(result.resistance()).isEqualTo(25875.0);
+		assertThat(result.support()).isEqualTo(25855.0);
+		// Height at the triangle's start (26000 - 25792.5) added to the breakout line.
+		assertThat(result.target()).isEqualTo(26082.5);
+	}
+
+	@Test
+	void detectsTriangleBottomStillForming() {
+		TriangleBottomResult result = BullishPatternFilter.triangleBottomCheck("nifty", triangleBottom(), 1);
+
+		assertThat(result.detected()).isTrue();
+		assertThat(result.breakoutConfirmed()).isFalse();
+	}
+
+	@Test
+	void triangleBottomRejectsPriceFallingOutBelowSupport() {
+		List<Double> closes = triangleBottom();
+		closes.add(25800.0);
+
+		TriangleBottomResult result = BullishPatternFilter.triangleBottomCheck("nifty", closes, 1);
+
+		assertThat(result.detected()).isFalse();
+		assertThat(result.message()).isEqualTo("Price fell out of the triangle");
+	}
+
+	@Test
+	void triangleBottomRejectsSteadyUptrend() {
+		List<Double> closes = new ArrayList<>();
+		for (int i = 0; i < 60; i++) {
+			closes.add(25000.0 + i * 5);
+		}
+
+		assertThat(BullishPatternFilter.triangleBottomCheck("nifty", closes, 1).detected()).isFalse();
+	}
+
+	@Test
+	void triangleBottomNeedsEnoughHistory() {
+		TriangleBottomResult result = BullishPatternFilter.triangleBottomCheck("nifty", List.of(1.0, 2.0, 3.0), 1);
+
+		assertThat(result.detected()).isFalse();
+		assertThat(result.message()).contains("Not enough price history");
+	}
+
+	@Test
+	void triangleBottomRulesOutPutsOnlyAfterBreakout() {
+		TriangleBottomResult broken = new TriangleBottomResult("nifty", true, true, 100, 90, 120, 101, "breakout");
+		TriangleBottomResult forming = new TriangleBottomResult("nifty", true, false, 100, 90, 120, 95, "forming");
+
+		OptionChain dropped = BullishPatternFilter.filterOutTriangleBottom(chain(), broken, false);
+		assertThat(dropped.strikes()).isNotEmpty().allSatisfy(s -> {
+			assertThat(s.call()).isNotNull();
+			assertThat(s.put()).isNull();
+		});
+
+		// Forming, not detected and conflicting with a bearish pattern all leave the chain untouched.
+		OptionChain original = chain();
+		assertThat(BullishPatternFilter.filterOutTriangleBottom(original, forming, false)).isSameAs(original);
+		assertThat(BullishPatternFilter.filterOutTriangleBottom(original, null, false)).isSameAs(original);
+		assertThat(BullishPatternFilter.filterOutTriangleBottom(original, broken, true)).isSameAs(original);
+	}
+
+	@Test
+	void triangleBottomIsAKnownTrendPattern() {
+		assertThat(IndexQuoteService.TrendPattern.fromId("triangleBottom"))
+				.isEqualTo(IndexQuoteService.TrendPattern.TRIANGLE_BOTTOM);
+		assertThat(IndexQuoteService.TrendPattern.TRIANGLE_BOTTOM.bearish()).isFalse();
 	}
 
 	private static OptionLeg leg(String id) {

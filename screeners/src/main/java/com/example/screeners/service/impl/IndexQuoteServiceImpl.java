@@ -37,6 +37,7 @@ import com.example.screeners.dtos.BuyableNowResult;
 import com.example.screeners.dtos.BuyablePick;
 import com.example.screeners.dtos.CupAndHandleResult;
 import com.example.screeners.dtos.InvertedCupAndHandleResult;
+import com.example.screeners.dtos.TriangleBottomResult;
 import com.example.screeners.dtos.OptionChain;
 import com.example.screeners.dtos.OptionLeg;
 import com.example.screeners.dtos.OptionSide;
@@ -259,11 +260,15 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 				? BearishPatternFilter.bearishRectangleCheck("nifty", this, timeframeMinutes) : null;
 		CupAndHandleResult bullish = patterns.contains(TrendPattern.CUP_AND_HANDLE)
 				? BullishPatternFilter.cupAndHandleCheck("nifty", this, timeframeMinutes) : null;
+		TriangleBottomResult triangleBottom = patterns.contains(TrendPattern.TRIANGLE_BOTTOM)
+				? BullishPatternFilter.triangleBottomCheck("nifty", this, timeframeMinutes) : null;
 
 		boolean bearish = (invertedCup != null && invertedCup.detected())
 				|| (roundedTop != null && roundedTop.detected())
 				|| (rectangle != null && rectangle.detected());
-		if (bearish && bullish != null && bullish.detected()) {
+		boolean bullishDetected = (bullish != null && bullish.detected())
+				|| (triangleBottom != null && triangleBottom.breakoutConfirmed());
+		if (bearish && bullishDetected) {
 			return chain;
 		}
 		// The filterOut* helpers return the chain unchanged for a null result.
@@ -271,7 +276,8 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 				BearishPatternFilter.filterOutRoundedTop(
 						BearishPatternFilter.filterOutInvertedCupAndHandle(chain, invertedCup), roundedTop),
 				rectangle);
-		return BullishPatternFilter.filterOutCupAndHandle(filtered, bullish, bearish);
+		return BullishPatternFilter.filterOutTriangleBottom(
+				BullishPatternFilter.filterOutCupAndHandle(filtered, bullish, bearish), triangleBottom, bearish);
 	}
 
 	@Override

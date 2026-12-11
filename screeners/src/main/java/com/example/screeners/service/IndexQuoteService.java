@@ -28,7 +28,8 @@ public interface IndexQuoteService {
 		INVERTED_CUP("invertedCup", true),
 		ROUNDED_TOP("roundedTop", true),
 		RECTANGLE("rectangle", true),
-		CUP_AND_HANDLE("cupAndHandle", false);
+		CUP_AND_HANDLE("cupAndHandle", false),
+		TRIANGLE_BOTTOM("triangleBottom", false);
 
 		private final String id;
 		private final boolean bearish;

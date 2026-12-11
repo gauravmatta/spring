@@ -110,7 +110,8 @@ public class OptionsController {
 	 *
 	 * @param timeframe candle size in minutes of the chart the pattern is checked on
 	 * @param patterns  Nifty chart patterns to apply, comma separated ({@code invertedCup}, {@code roundedTop},
-	 *                  {@code rectangle}, {@code cupAndHandle}); omitted means all, empty means none
+	 *                  {@code rectangle}, {@code cupAndHandle}, {@code triangleBottom}); omitted means all, empty
+	 *                  means none
 	 * @param triangle  whether each contract's own premium chart must show an ascending continuous triangle;
 	 *                  defaults to true, false returns the whole chain left by the Nifty pattern filter
 	 */

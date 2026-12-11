@@ -12,7 +12,10 @@ const BEARISH_PATTERNS = [
 ]
 
 /** Bullish Nifty patterns rule out puts; shown on the right. */
-const BULLISH_PATTERNS = [{ id: 'cupAndHandle', label: 'Cup and handle' }]
+const BULLISH_PATTERNS = [
+  { id: 'cupAndHandle', label: 'Cup and handle' },
+  { id: 'triangleBottom', label: 'Triangle bottom' },
+]
 
 const ALL_PATTERN_IDS = [...BEARISH_PATTERNS, ...BULLISH_PATTERNS].map((p) => p.id)
 

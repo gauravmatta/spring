@@ -53,6 +53,23 @@ public final class AppConstants {
 	/** The triangle must be at least 5% tall, from resistance down to its first rising low. */
 	public static final double MIN_HEIGHT = 0.05;
 
+	// ---- Bullish pattern: triangle bottom (on the index's chart) ----
+	// A decline that flattens into lower highs and higher lows, then breaks up through the falling upper line.
+	// Price limits are for the 1-minute chart and grow with the square root of the candle size.
+
+	/** A swing high or low must be the extreme of this many candles on each side; index charts are noisier than premiums. */
+	public static final int TRIANGLE_BOTTOM_PIVOT_SPAN = 3;
+	/** The triangle, from its first to its last swing point, must last at least this many candles. */
+	public static final int MIN_TRIANGLE_BOTTOM_BARS = 15;
+	/** Only the latest 120 candles are searched for the triangle. */
+	public static final int MAX_TRIANGLE_BOTTOM_BARS = 120;
+	/** The decline is measured from the highest close this many candles before the triangle starts. */
+	public static final int TRIANGLE_BOTTOM_DECLINE_BARS = 60;
+	/** The decline into the triangle must be at least 0.2% (~50 Nifty points). */
+	public static final double MIN_TRIANGLE_BOTTOM_DECLINE = 0.002;
+	/** Closes between the swing points may stray this far outside the triangle's lines. */
+	public static final double TRIANGLE_LINE_TOLERANCE = 0.001;
+
 	// ---- Bearish pattern: inverted cup and handle ----
 	// Bar counts apply to any candle size: on the 5-minute chart a 20-bar cup lasts 100 minutes.
 
