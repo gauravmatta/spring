@@ -200,7 +200,7 @@ export default function NiftyStrikes() {
               ? `Showing near-the-money contracts whose live ${chartLabel} premium chart has an ascending continuous triangle pattern.`
               : 'Showing the whole option chain for this expiry.'}{' '}
             Calls are excluded when Nifty's {chartLabel} chart shows a selected bearish pattern, and puts are
-            excluded when it shows a selected bullish pattern. Untick a pattern, or the ascending triangle, to stop
+            excluded when it shows a selected bullish pattern. Untick a pattern, or the Ascending Continuous Triangle, to stop
             using it.
           </p>
 
@@ -266,7 +266,7 @@ export default function NiftyStrikes() {
           >
             <label className="pattern-option">
               <input type="checkbox" checked={triangle} onChange={(e) => setTriangle(e.target.checked)} /> Ascending
-              triangle
+              Continuous Triangle
             </label>
           </PatternPanel>
           </div>
