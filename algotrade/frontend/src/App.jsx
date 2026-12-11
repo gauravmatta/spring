@@ -7,6 +7,7 @@ const REFRESH_SECONDS = 15
 export default function App() {
   const [config, setConfig] = useState(null)
   const [timeframe, setTimeframe] = useState(null)
+  const [breakoutCandles, setBreakoutCandles] = useState(null)
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   const [tab, setTab] = useState('live')
@@ -17,13 +18,14 @@ export default function App() {
       .then((c) => {
         setConfig(c)
         setTimeframe(c.defaultTimeframe)
+        setBreakoutCandles(c.defaultBreakoutCandles)
       })
       .catch((e) => setError(e.message))
   }, [])
 
   const load = useCallback(() => {
-    if (!timeframe) return
-    fetch(`/api/recommendations?timeframe=${timeframe}`)
+    if (!timeframe || !breakoutCandles) return
+    fetch(`/api/recommendations?timeframe=${timeframe}&breakoutCandles=${breakoutCandles}`)
       .then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`)
         return r.json()
@@ -33,7 +35,7 @@ export default function App() {
         setError(null)
       })
       .catch((e) => setError(e.message))
-  }, [timeframe])
+  }, [timeframe, breakoutCandles])
 
   useEffect(() => {
     load()
@@ -53,6 +55,16 @@ export default function App() {
               onClick={() => setTimeframe(tf)}
             >
               {tf}m
+            </button>
+          ))}
+          <span className="muted">Breakout in last</span>
+          {config?.breakoutCandleOptions.map((n) => (
+            <button
+              key={n}
+              className={n === breakoutCandles ? 'chip active' : 'chip'}
+              onClick={() => setBreakoutCandles(n)}
+            >
+              {n} {n === 1 ? 'candle' : 'candles'}
             </button>
           ))}
           <button className="chip" onClick={load}>Refresh</button>

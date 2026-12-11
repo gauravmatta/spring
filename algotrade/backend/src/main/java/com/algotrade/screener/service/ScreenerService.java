@@ -18,6 +18,8 @@ import java.util.List;
 @Service
 public class ScreenerService {
 
+    public static final int MAX_BREAKOUT_CANDLES = 3;
+
     private final SignalEngine engine;
     private final RecommendationRepository repository;
     private final ScreenerProperties props;
@@ -31,19 +33,29 @@ public class ScreenerService {
         this.clock = clock;
     }
 
-    /** Scans all underlyings and records any signal not seen before. */
     public ScanResponse scan(Integer timeframe) {
+        return scan(timeframe, null);
+    }
+
+    /** Scans all underlyings and records any signal not seen before. */
+    public ScanResponse scan(Integer timeframe, Integer breakoutCandles) {
         int tf = timeframe == null ? props.getDefaultTimeframe() : timeframe;
         if (!props.getSupportedTimeframes().contains(tf)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Unsupported timeframe " + tf + ", use one of " + props.getSupportedTimeframes());
         }
+        int window = breakoutCandles == null ? props.getBreakoutValidCandles() : breakoutCandles;
+        if (window < 1 || window > MAX_BREAKOUT_CANDLES) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Unsupported breakoutCandles " + window + ", use 1.." + MAX_BREAKOUT_CANDLES);
+        }
         Instant now = clock.instant();
-        List<UnderlyingScan> scans = Arrays.stream(Underlying.values()).map(u -> engine.scan(u, tf, now)).toList();
+        List<UnderlyingScan> scans = Arrays.stream(Underlying.values())
+                .map(u -> engine.scan(u, tf, now, window)).toList();
         scans.stream().flatMap(s -> s.recommendations().stream())
                 .filter(r -> !repository.existsBySignalKey(r.getSignalKey()))
                 .forEach(repository::save);
-        return new ScanResponse(now, tf, props.getMaxStaleCandles(), props.getMarketData(), scans);
+        return new ScanResponse(now, tf, props.getMaxStaleCandles(), props.getMarketData(), window, scans);
     }
 
     public List<Recommendation> history() {
@@ -51,6 +63,6 @@ public class ScreenerService {
     }
 
     public record ScanResponse(Instant asOf, int timeframe, int maxStaleCandles, String dataSource,
-                               List<UnderlyingScan> scans) {
+                               int breakoutCandles, List<UnderlyingScan> scans) {
     }
 }

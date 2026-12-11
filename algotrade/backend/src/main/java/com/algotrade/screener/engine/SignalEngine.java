@@ -54,14 +54,19 @@ public class SignalEngine {
     }
 
     public UnderlyingScan scan(Underlying u, int tf, Instant now) {
+        return scan(u, tf, now, p.getBreakoutValidCandles());
+    }
+
+    /** @param window the breakout must have happened within the last {@code window} closed candles */
+    public UnderlyingScan scan(Underlying u, int tf, Instant now, int window) {
         try {
-            return doScan(u, tf, now);
+            return doScan(u, tf, now, window);
         } catch (RuntimeException e) {
             return UnderlyingScan.idle(u, 0, "NEUTRAL", "Market data unavailable: " + e.getMessage());
         }
     }
 
-    private UnderlyingScan doScan(Underlying u, int tf, Instant now) {
+    private UnderlyingScan doScan(Underlying u, int tf, Instant now, int window) {
         if (!market.isMarketOpen(now)) {
             return UnderlyingScan.idle(u, 0, "NEUTRAL", "Market is closed");
         }
@@ -70,7 +75,7 @@ public class SignalEngine {
                     + " minutes before the close - no new entries");
         }
         List<Candle> candles = CandleAggregator.aggregate(market.indexCandles(u), tf, now);
-        int need = Math.max(p.getBreakoutLookback() + p.getBreakoutValidCandles() + 2, ATR_PERIOD + 2);
+        int need = Math.max(p.getBreakoutLookback() + window + 2, ATR_PERIOD + 2);
         if (candles.size() < need) {
             return UnderlyingScan.idle(u, 0, "NEUTRAL", "Not enough candle history yet");
         }
@@ -92,11 +97,11 @@ public class SignalEngine {
                     "Index trend is not aligned (EMA9/EMA21/VWAP disagree) - no trade", 0, Map.of(), List.of());
         }
 
-        Breakout bo = findBreakout(candles, dir, atr);
+        Breakout bo = findBreakout(candles, dir, atr, window);
         if (bo == null) {
             return new UnderlyingScan(u, u.displayName, spot, trendName, atr, rsi, null, "WAIT",
                     "Trend is " + trendName.toLowerCase() + " but no confirmed breakout in the last "
-                            + p.getBreakoutValidCandles() + " candles", 0, Map.of(), List.of());
+                            + window + (window == 1 ? " candle" : " candles"), 0, Map.of(), List.of());
         }
 
         double extension = dir * (last.close() - bo.level) / atr;
@@ -128,7 +133,8 @@ public class SignalEngine {
         List<OptionQuote> chain = market.optionChain(u, expiry, wanted);
 
         for (OptionQuote q : chain) {
-            Recommendation r = evaluate(q, u, tf, now, spot, dir, bo, indexStop, indexTarget, extension, atr, rejections);
+            Recommendation r = evaluate(q, u, tf, now, spot, dir, bo, indexStop, indexTarget, extension, atr, window,
+                    rejections);
             if (r != null) {
                 found.add(r);
             }
@@ -168,9 +174,9 @@ public class SignalEngine {
     private record Breakout(double level, double height, Instant candleTime, int index) {
     }
 
-    private Breakout findBreakout(List<Candle> c, int dir, double atr) {
+    private Breakout findBreakout(List<Candle> c, int dir, double atr, int window) {
         int n = c.size();
-        for (int b = n - 1; b > n - 1 - p.getBreakoutValidCandles(); b--) {
+        for (int b = n - 1; b > n - 1 - window; b--) {
             int from = b - p.getBreakoutLookback();
             if (from < 0) {
                 break;
@@ -208,7 +214,7 @@ public class SignalEngine {
 
     private Recommendation evaluate(OptionQuote q, Underlying u, int tf, Instant now, double spot, int dir,
                                     Breakout bo, double indexStop, double indexTarget, double indexExt, double indexAtr,
-                                    Map<String, Integer> rej) {
+                                    int window, Map<String, Integer> rej) {
         boolean call = q.type() == OptionType.CE;
 
         // 1. freshness: last tick no older than N candles of the chosen timeframe
@@ -254,7 +260,7 @@ public class SignalEngine {
 
         // 5. premium breakout confirmed + not chased
         List<Candle> pc = CandleAggregator.aggregate(market.optionCandles(q), tf, now);
-        PremiumBreakout pb = premiumBreakout(pc);
+        PremiumBreakout pb = premiumBreakout(pc, window);
         if (pb == null) {
             return reject(rej, "Premium not breaking out");
         }
@@ -349,13 +355,13 @@ public class SignalEngine {
     private record PremiumBreakout(double level) {
     }
 
-    private PremiumBreakout premiumBreakout(List<Candle> pc) {
+    private PremiumBreakout premiumBreakout(List<Candle> pc, int window) {
         int n = pc.size();
         int lb = p.getPremiumLookback();
-        if (n < lb + p.getBreakoutValidCandles() + 1) {
+        if (n < lb + window + 1) {
             return null;
         }
-        for (int b = n - 1; b > n - 1 - p.getBreakoutValidCandles(); b--) {
+        for (int b = n - 1; b > n - 1 - window; b--) {
             double level = Double.NEGATIVE_INFINITY;
             for (int i = b - lb; i < b; i++) {
                 level = Math.max(level, pc.get(i).high());

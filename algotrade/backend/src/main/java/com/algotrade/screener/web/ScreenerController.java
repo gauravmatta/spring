@@ -25,8 +25,9 @@ public class ScreenerController {
     }
 
     @GetMapping("/recommendations")
-    public ScanResponse recommendations(@RequestParam(required = false) Integer timeframe) {
-        return service.scan(timeframe);
+    public ScanResponse recommendations(@RequestParam(required = false) Integer timeframe,
+                                        @RequestParam(required = false) Integer breakoutCandles) {
+        return service.scan(timeframe, breakoutCandles);
     }
 
     @GetMapping("/recommendations/history")
@@ -39,6 +40,8 @@ public class ScreenerController {
         return Map.of(
                 "defaultTimeframe", props.getDefaultTimeframe(),
                 "supportedTimeframes", props.getSupportedTimeframes(),
+                "defaultBreakoutCandles", props.getBreakoutValidCandles(),
+                "breakoutCandleOptions", List.of(1, 2, 3),
                 "maxStaleCandles", props.getMaxStaleCandles(),
                 "dataSource", props.getMarketData());
     }
