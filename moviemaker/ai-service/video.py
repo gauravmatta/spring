@@ -39,6 +39,14 @@ VIDEO_HEIGHT = int(os.getenv("VIDEO_HEIGHT", "384"))
 VIDEO_FPS = int(os.getenv("VIDEO_FPS", "24"))
 # Saved videos are upscaled by this factor (Lanczos + light sharpen). 1 = off. 2 turns 704x384 into 1408x768.
 VIDEO_UPSCALE = float(os.getenv("VIDEO_UPSCALE", "2"))
+# Each clip after the first starts from its predecessor's last frame blended with the original opening frame by
+# this fraction (0 = pure chaining, 1 = always restart from the original). Stops damage piling up over clips.
+ANCHOR_BLEND = float(os.getenv("ANCHOR_BLEND", "0.25"))
+# Temporal denoise strength for the saved video: calms the frame-to-frame shimmer. 0 = off.
+VIDEO_DENOISE = float(os.getenv("VIDEO_DENOISE", "4"))
+# Blends each frame with its neighbours (weights 1-2-1) in the saved video. Wan 2.2 decodes 4 frames per latent,
+# which shows up as a stutter every 4 frames, and chained clips jump where they join; this evens both out. 0 = off.
+VIDEO_SMOOTH = os.getenv("VIDEO_SMOOTH", "1") != "0"
 # Frames per clip must be 4k+1 for Wan's VAE. 121 frames = 5.04 s at 24 fps.
 CLIP_FRAMES = int(os.getenv("CLIP_FRAMES", "121"))
 WAN_STEPS = int(os.getenv("WAN_STEPS", "30"))
@@ -60,8 +68,26 @@ def clips_for(duration_seconds: int) -> int:
 # Opening frame: the chosen sprites standing side by side, which Wan then brings to life
 # ---------------------------------------------------------------------------------------------
 
+def _key_background(sprite: Image.Image) -> Image.Image:
+    """Returns the sprite as RGBA with its plain background (flood-filled in from the corners) made transparent."""
+    rgb = sprite.convert("RGB")
+    marker = (255, 0, 255)
+    filled = rgb.copy()
+    w, h = filled.size
+    for corner in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)):
+        if filled.getpixel(corner) != marker:
+            ImageDraw.floodfill(filled, corner, marker, thresh=90)
+    keep = np.asarray(filled).astype(int)
+    alpha = (np.abs(keep - np.array(marker)).sum(axis=2) > 0).astype(np.uint8) * 255
+    if alpha.mean() < 255 * 0.03:  # keyed away almost everything: the background wasn't plain, keep the sprite whole
+        alpha[:] = 255
+    out = rgb.convert("RGBA")
+    out.putalpha(Image.fromarray(alpha))
+    return out
+
+
 def compose_start_frame(sprites: list[Image.Image], width: int, height: int) -> Image.Image:
-    """Lays the sprites out left to right on a background sampled from their own edges."""
+    """Stands the sprites side by side, left to right, on one shared background so Wan sees a single scene."""
     sprites = [s.convert("RGB") for s in sprites]
     bg = _average_edge_colour(sprites) if sprites else (200, 200, 200)
     frame = Image.new("RGB", (width, height), bg)
@@ -71,10 +97,10 @@ def compose_start_frame(sprites: list[Image.Image], width: int, height: int) -> 
     slot_w = width // n
     size = min(int(height * 0.85), int(slot_w * 0.95))
     for i, sprite in enumerate(sprites):
-        s = sprite.resize((size, size), Image.NEAREST)  # NEAREST keeps the pixel-art edges crisp
+        s = _key_background(sprite).resize((size, size), Image.NEAREST)  # NEAREST keeps the pixel-art edges crisp
         x = i * slot_w + (slot_w - size) // 2
         y = height - size - int(height * 0.04)
-        frame.paste(s, (x, y))
+        frame.paste(s, (x, y), s)
     return frame
 
 
@@ -373,6 +399,7 @@ class SceneQueue:
         renderer = self.renderer(job.engine)
         sprites = [Image.open(p) for p in job.sprite_paths]
         frame = compose_start_frame(sprites, VIDEO_WIDTH, VIDEO_HEIGHT)
+        anchor = frame
         workdir = tempfile.mkdtemp(prefix="scene-")
         try:
             audio_path = None
@@ -402,7 +429,8 @@ class SceneQueue:
                 part = os.path.join(workdir, f"clip{i:03d}.mp4")
                 _write_mp4(frames if i == 0 else frames[1:], part)
                 clip_files.append(part)
-                frame = frames[-1]
+                # Blend toward the original opening frame so quality and character looks can't decay clip by clip
+                frame = Image.blend(frames[-1].convert("RGB"), anchor, ANCHOR_BLEND) if ANCHOR_BLEND > 0 else frames[-1]
                 job.clips_done = i + 1
             job.message = "Joining clips"
             _concat(clip_files, job.out_path, audio_path)
@@ -432,19 +460,28 @@ def _write_wav(samples: np.ndarray, rate: int, path: str):
 
 
 def _output_filter(w: int, h: int) -> list[str]:
-    """Lanczos upscale plus a light sharpen, applied only to the saved video (never fed back into Wan)."""
-    if VIDEO_UPSCALE <= 1:
-        return []
-    ow, oh = (int(round(w * VIDEO_UPSCALE / 2)) * 2, int(round(h * VIDEO_UPSCALE / 2)) * 2)  # even sizes for yuv420p
-    return ["-vf", f"scale={ow}:{oh}:flags=lanczos,unsharp=5:5:0.8:5:5:0.0"]
+    """
+    Frame smoothing, temporal denoise, then Lanczos upscale and a light sharpen. Run once over the joined scene, so
+    clip joins are smoothed too. Applied only to the saved video, never fed back to Wan.
+    """
+    chain = []
+    if VIDEO_SMOOTH:
+        chain.append("tmix=frames=3:weights=1 2 1")
+    if VIDEO_DENOISE > 0:
+        chain.append(f"hqdn3d=0:0:{VIDEO_DENOISE}:{VIDEO_DENOISE}")  # temporal only, so pixel edges stay crisp
+    if VIDEO_UPSCALE > 1:
+        ow, oh = (int(round(w * VIDEO_UPSCALE / 2)) * 2, int(round(h * VIDEO_UPSCALE / 2)) * 2)  # even sizes for yuv420p
+        chain += [f"scale={ow}:{oh}:flags=lanczos", "unsharp=5:5:0.8:5:5:0.0"]
+    return ["-vf", ",".join(chain)] if chain else []
 
 
 def _write_mp4(frames: list[Image.Image], path: str):
+    """Saves one clip at native size and near-lossless quality; filtering happens once, when the clips are joined."""
     w, h = frames[0].size
     proc = subprocess.Popen(
         [FFMPEG, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}",
-         "-r", str(VIDEO_FPS), "-i", "-", *_output_filter(w, h),
-         "-c:v", "libx264", "-preset", "slow", "-pix_fmt", "yuv420p", "-crf", "16", path],
+         "-r", str(VIDEO_FPS), "-i", "-",
+         "-c:v", "libx264", "-preset", "fast", "-pix_fmt", "yuv444p", "-crf", "8", path],
         stdin=subprocess.PIPE)
     for f in frames:
         proc.stdin.write(np.asarray(f.convert("RGB"), dtype=np.uint8).tobytes())
@@ -462,10 +499,13 @@ def _concat(parts: list[str], out_path: str, audio_path: str | None = None):
             f.write(f"file '{p}'\n")
     cmd = [FFMPEG, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listing]
     if audio_path:
-        # Copy the video as is, encode the voices to AAC and pad them with silence to the video's length
-        cmd += ["-i", audio_path, "-c:v", "copy", "-c:a", "aac", "-b:a", "128k", "-af", "apad", "-shortest"]
-    else:
-        cmd += ["-c", "copy"]
+        cmd += ["-i", audio_path, "-map", "0:v", "-map", "1:a"]
+    # Filter the whole scene in one pass so the smoothing reaches across clip joins
+    cmd += [*_output_filter(VIDEO_WIDTH, VIDEO_HEIGHT),
+            "-c:v", "libx264", "-preset", "slow", "-pix_fmt", "yuv420p", "-crf", "16"]
+    if audio_path:
+        # Encode the voices to AAC and pad them with silence to the video's length
+        cmd += ["-c:a", "aac", "-b:a", "128k", "-af", "apad", "-shortest"]
     try:
         subprocess.run(cmd + ["-movflags", "+faststart", tmp], check=True)
         os.replace(tmp, out_path)  # never leave a half-written video at the final path
