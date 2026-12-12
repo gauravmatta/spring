@@ -1,0 +1,400 @@
+"""
+Scene video generation for MovieMaker.
+
+Wan 2.2 makes ~5 second clips, so a scene of up to 5 minutes is built from a chain of clips: each
+clip starts from the last frame of the previous one, which keeps the characters and set continuous.
+The finished clips are joined into one MP4.
+
+Two renderers, chosen with VIDEO_ENGINE:
+  wan      Wan-AI/Wan2.2-TI2V-5B-Diffusers image-to-video, 4-bit quantised with CPU offload so it fits
+           a 6 GB laptop GPU. Real AI video, but slow (tens of minutes per clip on an RTX 3050).
+  preview  No AI: animates the sprites with a little bounce and camera drift. Renders in seconds;
+           useful for testing the pipeline and for blocking out scenes before a real render.
+"""
+
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+import uuid
+from dataclasses import dataclass, field
+
+import numpy as np
+import torch
+from PIL import Image, ImageDraw
+
+import imageio_ffmpeg
+
+FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
+
+VIDEO_ENGINE = os.getenv("VIDEO_ENGINE", "wan")
+WAN_MODEL = os.getenv("WAN_MODEL", "Wan-AI/Wan2.2-TI2V-5B-Diffusers")
+# Wan 2.2 5B is trained at 1280x704 / 24 fps. 704x384 keeps the 16:9-ish shape and is what fits in 6 GB.
+VIDEO_WIDTH = int(os.getenv("VIDEO_WIDTH", "704"))
+VIDEO_HEIGHT = int(os.getenv("VIDEO_HEIGHT", "384"))
+VIDEO_FPS = int(os.getenv("VIDEO_FPS", "24"))
+# Frames per clip must be 4k+1 for Wan's VAE. 121 frames = 5.04 s at 24 fps.
+CLIP_FRAMES = int(os.getenv("CLIP_FRAMES", "121"))
+WAN_STEPS = int(os.getenv("WAN_STEPS", "30"))
+WAN_GUIDANCE = float(os.getenv("WAN_GUIDANCE", "5.0"))
+
+CLIP_SECONDS = (CLIP_FRAMES - 1) / VIDEO_FPS
+
+NEGATIVE = (
+    "blurry, low quality, distorted, deformed characters, extra limbs, text, watermark, "
+    "static image, frozen, jittery, flickering"
+)
+
+
+def clips_for(duration_seconds: int) -> int:
+    return max(1, round(duration_seconds / CLIP_SECONDS))
+
+
+# ---------------------------------------------------------------------------------------------
+# Opening frame: the chosen sprites standing side by side, which Wan then brings to life
+# ---------------------------------------------------------------------------------------------
+
+def compose_start_frame(sprites: list[Image.Image], width: int, height: int) -> Image.Image:
+    """Lays the sprites out left to right on a background sampled from their own edges."""
+    sprites = [s.convert("RGB") for s in sprites]
+    bg = _average_edge_colour(sprites) if sprites else (200, 200, 200)
+    frame = Image.new("RGB", (width, height), bg)
+    if not sprites:
+        return frame
+    n = len(sprites)
+    slot_w = width // n
+    size = min(int(height * 0.85), int(slot_w * 0.95))
+    for i, sprite in enumerate(sprites):
+        s = sprite.resize((size, size), Image.NEAREST)  # NEAREST keeps the pixel-art edges crisp
+        x = i * slot_w + (slot_w - size) // 2
+        y = height - size - int(height * 0.04)
+        frame.paste(s, (x, y))
+    return frame
+
+
+def _average_edge_colour(images: list[Image.Image]) -> tuple[int, int, int]:
+    px = []
+    for im in images:
+        a = np.asarray(im.resize((64, 64)))
+        px.append(np.concatenate([a[0], a[-1], a[:, 0], a[:, -1]]))
+    return tuple(int(c) for c in np.concatenate(px).mean(axis=0))
+
+
+# ---------------------------------------------------------------------------------------------
+# Renderers. Each yields clips as lists of PIL frames.
+# ---------------------------------------------------------------------------------------------
+
+def _move_tensors(obj, device):
+    """Moves every tensor inside a (possibly nested) output object to the device, in place."""
+    if isinstance(obj, torch.Tensor):
+        return obj.to(device)
+    if isinstance(obj, tuple):
+        return tuple(_move_tensors(o, device) for o in obj)
+    if isinstance(obj, list):
+        return [_move_tensors(o, device) for o in obj]
+    if isinstance(obj, dict):
+        for k in list(obj.keys()):
+            obj[k] = _move_tensors(obj[k], device)
+        return obj
+    if hasattr(obj, "__dict__"):
+        for k, v in list(vars(obj).items()):
+            setattr(obj, k, _move_tensors(v, device))
+    return obj
+
+
+def _wrap_on_demand(module, method_names, output_device):
+    """
+    Makes each named method run with the module on the GPU, then returns the module to system RAM.
+    Tensors in the result are moved to output_device, because the next step expects them there
+    (encoder latents go to the GPU for the video model; decoded frames go to the CPU for saving).
+    """
+    gpu = "cuda" if torch.cuda.is_available() else "cpu"
+    for name in method_names:
+        original = getattr(module, name)
+
+        def wrapped(*args, __original=original, **kwargs):
+            module.to(gpu)
+            try:
+                result = __original(*args, **kwargs)
+            finally:
+                module.to("cpu")
+                torch.cuda.empty_cache()
+            return _move_tensors(result, output_device)
+
+        setattr(module, name, wrapped)
+
+
+class WanRenderer:
+    name = "wan"
+    model = WAN_MODEL
+
+    def __init__(self):
+        self._pipe = None
+        self._text_encoder = None
+        self._embed_cache: dict[str, torch.Tensor] = {}
+
+    def loaded(self) -> bool:
+        return self._pipe is not None
+
+    def _load(self):
+        if self._pipe is not None:
+            return self._pipe
+        from diffusers import AutoencoderKLWan, BitsAndBytesConfig, WanImageToVideoPipeline, WanTransformer3DModel
+
+        # 4-bit NF4 shrinks the 5B transformer from ~10 GB to ~3 GB, so it fits beside activations in 6 GB
+        quant = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4",
+                                   bnb_4bit_compute_dtype=torch.bfloat16)
+        transformer = WanTransformer3DModel.from_pretrained(
+            WAN_MODEL, subfolder="transformer", quantization_config=quant, torch_dtype=torch.bfloat16)
+        vae = AutoencoderKLWan.from_pretrained(WAN_MODEL, subfolder="vae", torch_dtype=torch.float32)
+        pipe = WanImageToVideoPipeline.from_pretrained(
+            WAN_MODEL, transformer=transformer, vae=vae, torch_dtype=torch.bfloat16)
+        # The UMT5 text encoder is 10.6 GB, bigger than the whole GPU, so it stays on the CPU and is only
+        # used to turn the prompt into embeddings once per clip. Detach it from the pipeline so model
+        # offloading never tries to move it to the GPU.
+        self._text_encoder = pipe.text_encoder.to("cpu").eval()
+        pipe.text_encoder = None
+        # Transformer and VAE take turns on the GPU
+        pipe.enable_model_cpu_offload()
+        pipe.vae.enable_tiling()
+        # Model offloading only reacts to forward(), but the pipeline calls vae.encode() and vae.decode(),
+        # so the VAE would stay on the GPU beside the transformer. Move it in and out around those calls.
+        gpu = "cuda" if torch.cuda.is_available() else "cpu"
+        _wrap_on_demand(pipe.vae, ("encode",), gpu)
+        _wrap_on_demand(pipe.vae, ("decode",), "cpu")
+        self._pipe = pipe
+        return pipe
+
+    def _embed(self, text: str) -> torch.Tensor:
+        """
+        Encodes a prompt on the CPU the same way the pipeline would: cleaned text, 226 tokens, padding
+        zeroed. Cached, because every clip of a scene uses the same prompt and CPU encoding takes a while.
+        """
+        if text in self._embed_cache:
+            return self._embed_cache[text]
+        from diffusers.pipelines.wan.pipeline_wan_i2v import prompt_clean
+
+        tok = self._pipe.tokenizer(prompt_clean(text), padding="max_length", max_length=226, truncation=True,
+                                   add_special_tokens=True, return_attention_mask=True, return_tensors="pt")
+        with torch.inference_mode():
+            hidden = self._text_encoder(tok.input_ids, tok.attention_mask).last_hidden_state
+            hidden[:, int(tok.attention_mask.sum()):] = 0  # inside inference_mode: the tensor is read-only outside it
+            embeds = hidden.to(torch.bfloat16)
+        if len(self._embed_cache) > 16:
+            self._embed_cache.clear()
+        self._embed_cache[text] = embeds
+        return embeds
+
+    def clip(self, start: Image.Image, prompt: str, seed: int, should_stop) -> list[Image.Image]:
+        pipe = self._load()
+        generator = torch.Generator(device="cpu").manual_seed(seed)
+
+        def on_step(_pipe, step, _t, kwargs):
+            if should_stop():
+                _pipe._interrupt = True
+            return kwargs
+
+        # Encoded on the CPU; the pipeline only casts supplied embeddings, so put them on the GPU here
+        gpu = pipe._execution_device
+        prompt_embeds = self._embed(prompt).to(gpu)
+        negative_embeds = self._embed(NEGATIVE).to(gpu)
+        with torch.inference_mode():
+            out = pipe(
+                image=start,
+                prompt_embeds=prompt_embeds,
+                negative_prompt_embeds=negative_embeds,
+                height=VIDEO_HEIGHT,
+                width=VIDEO_WIDTH,
+                num_frames=CLIP_FRAMES,
+                num_inference_steps=WAN_STEPS,
+                guidance_scale=WAN_GUIDANCE,
+                generator=generator,
+                callback_on_step_end=on_step,
+                output_type="pil",
+            )
+        torch.cuda.empty_cache()
+        return out.frames[0]
+
+
+class PreviewRenderer:
+    """Animates the opening frame without AI: sprites bob in turn while the camera slowly drifts."""
+    name = "preview"
+    model = "sprite animation (no AI)"
+
+    def loaded(self) -> bool:
+        return True
+
+    def clip(self, start: Image.Image, prompt: str, seed: int, should_stop) -> list[Image.Image]:
+        rng = np.random.default_rng(seed)
+        start = start.copy()
+        # Label only the frame the clip starts from, so chained clips don't stack labels on top of each other
+        if not getattr(start, "_labelled", False):
+            ImageDraw.Draw(start).text((8, start.height - 14), "preview render", fill=(0, 0, 0))
+        w, h = start.size
+        drift = rng.uniform(-0.04, 0.04, size=2)
+        frames = []
+        for f in range(CLIP_FRAMES):
+            t = f / (CLIP_FRAMES - 1)
+            zoom = 1.0 + 0.06 * np.sin(np.pi * t)
+            cw, ch = w / zoom, h / zoom
+            cx = w / 2 + drift[0] * w * t
+            cy = h / 2 + drift[1] * h * t
+            box = (cx - cw / 2, cy - ch / 2, cx + cw / 2, cy + ch / 2)
+            frame = start.crop(tuple(int(v) for v in box)).resize((w, h), Image.NEAREST)
+            bob = int(6 * abs(np.sin(2 * np.pi * 2 * t)))
+            frame = frame.transform(frame.size, Image.AFFINE, (1, 0, 0, 0, 1, -bob), fillcolor=start.getpixel((0, 0)))
+            frames.append(frame)
+        for f in frames:
+            f._labelled = True
+        time.sleep(0.2)  # keep progress visible in the UI
+        return frames
+
+
+RENDERERS = {"wan": WanRenderer, "preview": PreviewRenderer}
+
+
+# ---------------------------------------------------------------------------------------------
+# Job queue: one scene renders at a time; others wait. Progress is polled by Spring Boot.
+# ---------------------------------------------------------------------------------------------
+
+@dataclass
+class Job:
+    id: str
+    prompt: str
+    duration_seconds: int
+    sprite_paths: list[str]
+    out_path: str
+    engine: str
+    seed: int
+    status: str = "QUEUED"  # QUEUED, RENDERING, DONE, FAILED, CANCELLED
+    clips_total: int = 0
+    clips_done: int = 0
+    message: str = "Waiting for the GPU"
+    started_at: float | None = None
+    ended_at: float | None = None
+    cancel: threading.Event = field(default_factory=threading.Event)
+
+    def view(self):
+        return {
+            "id": self.id, "status": self.status, "clips_done": self.clips_done, "clips_total": self.clips_total,
+            "message": self.message, "engine": self.engine, "out_path": self.out_path,
+            "started_at": self.started_at, "ended_at": self.ended_at,
+        }
+
+
+class SceneQueue:
+    def __init__(self, gpu_lock: threading.Lock, release_gpu=None):
+        self._gpu_lock = gpu_lock
+        # Called under the GPU lock before each clip: frees GPU memory held by other models (sprite, voice)
+        self._release_gpu = release_gpu
+        self._jobs: dict[str, Job] = {}
+        self._order: list[str] = []
+        self._cv = threading.Condition()
+        self._renderers: dict[str, object] = {}
+        threading.Thread(target=self._worker, name="scene-renderer", daemon=True).start()
+
+    def renderer(self, engine: str):
+        if engine not in self._renderers:
+            self._renderers[engine] = RENDERERS[engine]()
+        return self._renderers[engine]
+
+    def submit(self, prompt, duration_seconds, sprite_paths, out_path, engine, seed) -> Job:
+        job = Job(id=uuid.uuid4().hex, prompt=prompt, duration_seconds=duration_seconds,
+                  sprite_paths=sprite_paths, out_path=out_path, engine=engine, seed=seed,
+                  clips_total=clips_for(duration_seconds))
+        with self._cv:
+            self._jobs[job.id] = job
+            self._order.append(job.id)
+            self._cv.notify()
+        return job
+
+    def get(self, job_id) -> Job | None:
+        return self._jobs.get(job_id)
+
+    def cancel(self, job_id) -> Job | None:
+        job = self._jobs.get(job_id)
+        if job and job.status in ("QUEUED", "RENDERING"):
+            job.cancel.set()
+            if job.status == "QUEUED":
+                job.status, job.message, job.ended_at = "CANCELLED", "Cancelled", time.time()
+        return job
+
+    def _worker(self):
+        while True:
+            with self._cv:
+                while not self._order:
+                    self._cv.wait()
+                job = self._jobs[self._order.pop(0)]
+            if job.status != "QUEUED":
+                continue
+            try:
+                self._run(job)
+            except Exception as e:  # report the failure to Spring Boot instead of killing the worker
+                job.status, job.message, job.ended_at = "FAILED", f"{type(e).__name__}: {e}"[:1500], time.time()
+                torch.cuda.empty_cache()
+
+    def _run(self, job: Job):
+        job.status, job.started_at = "RENDERING", time.time()
+        renderer = self.renderer(job.engine)
+        sprites = [Image.open(p) for p in job.sprite_paths]
+        frame = compose_start_frame(sprites, VIDEO_WIDTH, VIDEO_HEIGHT)
+        workdir = tempfile.mkdtemp(prefix="scene-")
+        try:
+            clip_files = []
+            for i in range(job.clips_total):
+                if job.cancel.is_set():
+                    job.status, job.message, job.ended_at = "CANCELLED", "Cancelled", time.time()
+                    return
+                job.message = f"Rendering clip {i + 1} of {job.clips_total}"
+                if i == 0 and not renderer.loaded():
+                    job.message = "Loading the video model (first render can take a few minutes)"
+                with self._gpu_lock:
+                    if self._release_gpu:
+                        self._release_gpu()
+                    frames = renderer.clip(frame, job.prompt, job.seed + i, job.cancel.is_set)
+                if job.cancel.is_set():
+                    job.status, job.message, job.ended_at = "CANCELLED", "Cancelled", time.time()
+                    return
+                # Drop the first frame of every clip after the first: it repeats the previous clip's last frame
+                part = os.path.join(workdir, f"clip{i:03d}.mp4")
+                _write_mp4(frames if i == 0 else frames[1:], part)
+                clip_files.append(part)
+                frame = frames[-1]
+                job.clips_done = i + 1
+            job.message = "Joining clips"
+            _concat(clip_files, job.out_path)
+            job.status, job.message, job.ended_at = "DONE", None, time.time()
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
+
+
+def _write_mp4(frames: list[Image.Image], path: str):
+    w, h = frames[0].size
+    proc = subprocess.Popen(
+        [FFMPEG, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}",
+         "-r", str(VIDEO_FPS), "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", path],
+        stdin=subprocess.PIPE)
+    for f in frames:
+        proc.stdin.write(np.asarray(f.convert("RGB"), dtype=np.uint8).tobytes())
+    proc.stdin.close()
+    if proc.wait() != 0:
+        raise RuntimeError("ffmpeg failed to encode a clip")
+
+
+def _concat(parts: list[str], out_path: str):
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    listing = out_path + ".parts.txt"
+    tmp = out_path + ".part.mp4"
+    with open(listing, "w") as f:
+        for p in parts:
+            f.write(f"file '{p}'\n")
+    try:
+        subprocess.run([FFMPEG, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listing,
+                        "-c", "copy", "-movflags", "+faststart", tmp], check=True)
+        os.replace(tmp, out_path)  # never leave a half-written video at the final path
+    finally:
+        for p in (listing, tmp):
+            if os.path.exists(p):
+                os.remove(p)

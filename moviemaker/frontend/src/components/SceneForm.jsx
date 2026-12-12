@@ -1,0 +1,130 @@
+import { useState } from "react";
+import { api, SCENE_MAX_SECONDS, SCENE_MIN_SECONDS } from "../api.js";
+import { formatDuration } from "./SceneCard.jsx";
+
+const PRESETS = [5, 15, 30, 60, 120, 300];
+const CLIP_SECONDS = 5;
+
+/** Add or edit a scene: index, what happens, how long, and which sprites appear (in order). */
+export default function SceneForm({ storyId, characters, scene, defaultIndex, usedIndexes, onSaved, onCancelEdit }) {
+  const [index, setIndex] = useState(scene?.sceneIndex ?? defaultIndex);
+  const [description, setDescription] = useState(scene?.description ?? "");
+  const [seconds, setSeconds] = useState(scene?.durationSeconds ?? 10);
+  const [cast, setCast] = useState(scene?.characterIds ?? []);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const clash = usedIndexes.includes(Number(index));
+  const toggle = (id) => setCast((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
+  const clips = Math.max(1, Math.round(seconds / CLIP_SECONDS));
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setError("");
+    setSaving(true);
+    const body = { sceneIndex: Number(index), description, durationSeconds: Number(seconds), characterIds: cast };
+    try {
+      onSaved(scene ? await api.updateScene(scene.id, body) : await api.createScene(storyId, body));
+      if (!scene) {
+        setDescription("");
+        setCast([]);
+        setIndex((i) => Number(i) + 1);
+      }
+    } catch (ex) {
+      setError(ex.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <details className="add-character" open>
+      <summary>{scene ? `Edit scene ${scene.sceneIndex}` : "Add a scene"}</summary>
+      <form className="grid" onSubmit={submit}>
+        <label>
+          Scene index
+          <input
+            type="number"
+            min={1}
+            max={999}
+            value={index}
+            onChange={(e) => setIndex(e.target.value)}
+            required
+          />
+        </label>
+        <label>
+          Length: <strong>{formatDuration(Number(seconds))}</strong>
+          <input
+            type="range"
+            min={SCENE_MIN_SECONDS}
+            max={SCENE_MAX_SECONDS}
+            step={5}
+            value={seconds}
+            onChange={(e) => setSeconds(Number(e.target.value))}
+          />
+          <span className="presets">
+            {PRESETS.map((p) => (
+              <button
+                type="button"
+                key={p}
+                className={`chip ${Number(seconds) === p ? "on" : ""}`}
+                onClick={() => setSeconds(p)}
+              >
+                {formatDuration(p)}
+              </button>
+            ))}
+          </span>
+        </label>
+        <label className="wide">
+          What happens in the scene
+          <textarea
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            rows={3}
+            maxLength={4000}
+            required
+            placeholder="Gerald sneaks into the bakery at midnight and tries to steal the giant sandwich while Captain Crumb stands guard"
+          />
+        </label>
+        <fieldset className="wide sprite-picker">
+          <legend>
+            Sprites in this scene <span className="muted small">(click in the order they stand, left to right)</span>
+          </legend>
+          {characters.map((c) => {
+            const pos = cast.indexOf(c.id);
+            return (
+              <button
+                type="button"
+                key={c.id}
+                className={`sprite-option ${pos >= 0 ? "on" : ""}`}
+                onClick={() => toggle(c.id)}
+                aria-pressed={pos >= 0}
+              >
+                <img src={c.spriteUrl} alt="" />
+                <span>{c.name}</span>
+                {pos >= 0 && <span className="order">{pos + 1}</span>}
+              </button>
+            );
+          })}
+        </fieldset>
+        <p className="hint wide">
+          Rendered as {clips} clip{clips === 1 ? "" : "s"} of ~{CLIP_SECONDS}s with Wan 2.2. On this laptop's GPU
+          each clip takes a long time, so a long scene can render for hours. You can leave the page while it runs.
+        </p>
+        <div className="wide row">
+          <button type="submit" disabled={saving || clash || cast.length === 0 || !description.trim()}>
+            {saving ? "Saving…" : scene ? "Save scene" : "Add scene"}
+          </button>
+          {scene && (
+            <button type="button" className="link" onClick={onCancelEdit}>
+              Cancel edit
+            </button>
+          )}
+        </div>
+        <p className="error wide" role="alert">
+          {clash ? `Scene ${index} already exists. Pick another index.` : error}
+        </p>
+      </form>
+    </details>
+  );
+}

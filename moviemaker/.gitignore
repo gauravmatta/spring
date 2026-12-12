@@ -1,0 +1,10 @@
+target/
+.idea/
+*.iml
+ai-service/.venv/
+__pycache__/
+*.pyc
+frontend/node_modules/
+
+# Generated media (sprites, voices, movies)
+/stories/

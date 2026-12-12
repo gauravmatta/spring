@@ -1,0 +1,14 @@
+torch>=2.6
+transformers>=4.45
+diffusers>=0.31
+accelerate
+peft
+# Scene video (Wan 2.2 5B image-to-video, 4-bit) and MP4 encoding
+bitsandbytes
+imageio
+imageio-ffmpeg
+ftfy
+fastapi
+uvicorn[standard]
+pillow
+numpy
