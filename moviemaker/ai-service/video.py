@@ -37,6 +37,8 @@ WAN_MODEL = os.getenv("WAN_MODEL", "Wan-AI/Wan2.2-TI2V-5B-Diffusers")
 VIDEO_WIDTH = int(os.getenv("VIDEO_WIDTH", "704"))
 VIDEO_HEIGHT = int(os.getenv("VIDEO_HEIGHT", "384"))
 VIDEO_FPS = int(os.getenv("VIDEO_FPS", "24"))
+# Saved videos are upscaled by this factor (Lanczos + light sharpen). 1 = off. 2 turns 704x384 into 1408x768.
+VIDEO_UPSCALE = float(os.getenv("VIDEO_UPSCALE", "2"))
 # Frames per clip must be 4k+1 for Wan's VAE. 121 frames = 5.04 s at 24 fps.
 CLIP_FRAMES = int(os.getenv("CLIP_FRAMES", "121"))
 WAN_STEPS = int(os.getenv("WAN_STEPS", "30"))
@@ -429,11 +431,20 @@ def _write_wav(samples: np.ndarray, rate: int, path: str):
         w.writeframes(pcm.tobytes())
 
 
+def _output_filter(w: int, h: int) -> list[str]:
+    """Lanczos upscale plus a light sharpen, applied only to the saved video (never fed back into Wan)."""
+    if VIDEO_UPSCALE <= 1:
+        return []
+    ow, oh = (int(round(w * VIDEO_UPSCALE / 2)) * 2, int(round(h * VIDEO_UPSCALE / 2)) * 2)  # even sizes for yuv420p
+    return ["-vf", f"scale={ow}:{oh}:flags=lanczos,unsharp=5:5:0.8:5:5:0.0"]
+
+
 def _write_mp4(frames: list[Image.Image], path: str):
     w, h = frames[0].size
     proc = subprocess.Popen(
         [FFMPEG, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}",
-         "-r", str(VIDEO_FPS), "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", path],
+         "-r", str(VIDEO_FPS), "-i", "-", *_output_filter(w, h),
+         "-c:v", "libx264", "-preset", "slow", "-pix_fmt", "yuv420p", "-crf", "16", path],
         stdin=subprocess.PIPE)
     for f in frames:
         proc.stdin.write(np.asarray(f.convert("RGB"), dtype=np.uint8).tobytes())
