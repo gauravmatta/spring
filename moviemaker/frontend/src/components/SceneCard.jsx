@@ -64,6 +64,15 @@ export default function SceneCard({ scene: s, characters, onChange, onDeleted, o
         <span className={`status status-${s.status.toLowerCase()}`}>{STATUS_LABEL[s.status]}</span>
       </div>
       <p className="scene-desc">{s.description}</p>
+      {s.dialogue?.length > 0 && (
+        <ul className="scene-dialogue">
+          {s.dialogue.map((l, i) => (
+            <li key={i}>
+              <strong>{characters.find((c) => c.id === l.characterId)?.name ?? "?"}:</strong> {l.text}
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="scene-cast">
         {cast.map((c) => (
           <span key={c.id} className="cast-chip" title={c.name}>

@@ -42,6 +42,12 @@ public class Scene {
     @OrderColumn(name = "position")
     private List<StoryCharacter> characters = new ArrayList<>();
 
+    /** What the characters say, in order. Empty means the scene is rendered silent. */
+    @ElementCollection
+    @CollectionTable(name = "scene_dialogue", joinColumns = @JoinColumn(name = "scene_id"))
+    @OrderColumn(name = "position")
+    private List<DialogueLine> dialogue = new ArrayList<>();
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private SceneStatus status = SceneStatus.DRAFT;
@@ -77,10 +83,11 @@ public class Scene {
     protected Scene() {
     }
 
-    public Scene(Story story, int sceneIndex, String description, int durationSeconds, List<StoryCharacter> characters) {
+    public Scene(Story story, int sceneIndex, String description, int durationSeconds,
+                 List<StoryCharacter> characters, List<DialogueLine> dialogue) {
         this.id = UUID.randomUUID();
         this.story = story;
-        edit(sceneIndex, description, durationSeconds, characters);
+        edit(sceneIndex, description, durationSeconds, characters, dialogue);
     }
 
     @PrePersist
@@ -94,12 +101,15 @@ public class Scene {
     }
 
     /** Changing what the scene is invalidates the old render, so it goes back to draft. */
-    public void edit(int sceneIndex, String description, int durationSeconds, List<StoryCharacter> characters) {
+    public void edit(int sceneIndex, String description, int durationSeconds, List<StoryCharacter> characters,
+                     List<DialogueLine> dialogue) {
         this.sceneIndex = sceneIndex;
         this.description = description;
         this.durationSeconds = durationSeconds;
         this.characters.clear();
         this.characters.addAll(characters);
+        this.dialogue.clear();
+        this.dialogue.addAll(dialogue);
         if (!status.isActive()) {
             this.status = SceneStatus.DRAFT;
             this.progressDone = 0;
@@ -177,6 +187,10 @@ public class Scene {
 
     public List<StoryCharacter> getCharacters() {
         return characters;
+    }
+
+    public List<DialogueLine> getDialogue() {
+        return dialogue;
     }
 
     public SceneStatus getStatus() {

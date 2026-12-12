@@ -34,6 +34,11 @@ How a scene is rendered:
 3. Each clip starts from the previous clip's last frame, so a 5-minute scene is a chain of 60 clips.
 4. The clips are joined into one MP4 in the story's `scenes/` folder.
 
+**Dialogue.** A scene can have spoken lines (who says what, in order). Before the video starts, each line is
+voiced with its speaker's Bark preset, one sentence at a time, and the lines are joined with short pauses. The
+audio is added to the MP4 as an AAC track. A scene with no lines is silent. The dialogue has to fit in the
+scene's length, otherwise the render fails straight away instead of after hours of video.
+
 **Expect it to be slow.** On an RTX 3050 6GB each 5 s clip takes tens of minutes, so a 5-minute scene can
 take a day or more. Renders run in the background one at a time, and you can close the page or cancel.
 Long chained scenes drift over time: characters slowly change and the action loses focus. Several short

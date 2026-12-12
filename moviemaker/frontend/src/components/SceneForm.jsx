@@ -11,23 +11,47 @@ export default function SceneForm({ storyId, characters, scene, defaultIndex, us
   const [description, setDescription] = useState(scene?.description ?? "");
   const [seconds, setSeconds] = useState(scene?.durationSeconds ?? 10);
   const [cast, setCast] = useState(scene?.characterIds ?? []);
+  const [dialogue, setDialogue] = useState(scene?.dialogue ?? []); // [{characterId, text}], spoken in order
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
   const clash = usedIndexes.includes(Number(index));
-  const toggle = (id) => setCast((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
+  const toggle = (id) => {
+    setCast((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
+    setDialogue((d) => d.filter((l) => l.characterId !== id)); // lines of a removed sprite go with it
+  };
+  const speakers = cast.map((id) => characters.find((c) => c.id === id)).filter(Boolean);
+  const addLine = () => setDialogue((d) => [...d, { characterId: speakers[0].id, text: "" }]);
+  const editLine = (i, patch) => setDialogue((d) => d.map((l, n) => (n === i ? { ...l, ...patch } : l)));
+  const removeLine = (i) => setDialogue((d) => d.filter((_, n) => n !== i));
+  const moveLine = (i, by) =>
+    setDialogue((d) => {
+      const j = i + by;
+      if (j < 0 || j >= d.length) return d;
+      const next = [...d];
+      [next[i], next[j]] = [next[j], next[i]];
+      return next;
+    });
+  const lines = dialogue.filter((l) => l.text.trim());
   const clips = Math.max(1, Math.round(seconds / CLIP_SECONDS));
 
   const submit = async (e) => {
     e.preventDefault();
     setError("");
     setSaving(true);
-    const body = { sceneIndex: Number(index), description, durationSeconds: Number(seconds), characterIds: cast };
+    const body = {
+      sceneIndex: Number(index),
+      description,
+      durationSeconds: Number(seconds),
+      characterIds: cast,
+      dialogue: lines,
+    };
     try {
       onSaved(scene ? await api.updateScene(scene.id, body) : await api.createScene(storyId, body));
       if (!scene) {
         setDescription("");
         setCast([]);
+        setDialogue([]);
         setIndex((i) => Number(i) + 1);
       }
     } catch (ex) {
@@ -106,6 +130,48 @@ export default function SceneForm({ storyId, characters, scene, defaultIndex, us
               </button>
             );
           })}
+        </fieldset>
+        <fieldset className="wide dialogue">
+          <legend>
+            Dialogue <span className="muted small">(optional, spoken in order in each sprite's voice)</span>
+          </legend>
+          {speakers.length === 0 && <p className="muted small">Pick the sprites above first.</p>}
+          {dialogue.map((l, i) => (
+            <div className="dialogue-line" key={i}>
+              <select value={l.characterId} onChange={(e) => editLine(i, { characterId: e.target.value })}>
+                {speakers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+              <input
+                value={l.text}
+                maxLength={500}
+                placeholder="What they say"
+                aria-label={`Line ${i + 1}`}
+                onChange={(e) => editLine(i, { text: e.target.value })}
+              />
+              <button type="button" className="link" onClick={() => moveLine(i, -1)} disabled={i === 0} title="Move up">
+                ↑
+              </button>
+              <button
+                type="button"
+                className="link"
+                onClick={() => moveLine(i, 1)}
+                disabled={i === dialogue.length - 1}
+                title="Move down"
+              >
+                ↓
+              </button>
+              <button type="button" className="link" onClick={() => removeLine(i)} title="Remove line">
+                ✕
+              </button>
+            </div>
+          ))}
+          <button type="button" className="link" onClick={addLine} disabled={speakers.length === 0}>
+            + Add a line
+          </button>
         </fieldset>
         <p className="hint wide">
           Rendered as {clips} clip{clips === 1 ? "" : "s"} of ~{CLIP_SECONDS}s with Wan 2.2. On this laptop's GPU

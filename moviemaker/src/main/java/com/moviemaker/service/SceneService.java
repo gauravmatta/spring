@@ -1,5 +1,6 @@
 package com.moviemaker.service;
 
+import com.moviemaker.dto.DialogueLine;
 import com.moviemaker.dto.Scene;
 
 import java.util.List;
@@ -16,12 +17,15 @@ public interface SceneService {
 
     /**
      * @param characterIds sprites in the scene, left to right; each must belong to the story and have a sprite
+     * @param dialogue spoken lines in order; each speaker must be one of the scene's characters. Empty for a silent scene
      * @throws com.moviemaker.exception.ConflictException if the story already has a scene with that index
      */
-    Scene create(UUID storyId, int sceneIndex, String description, int durationSeconds, List<UUID> characterIds);
+    Scene create(UUID storyId, int sceneIndex, String description, int durationSeconds, List<UUID> characterIds,
+                 List<DialogueLine> dialogue);
 
     /** Edits a scene. A scene that is queued or rendering can't be edited until it finishes or is cancelled. */
-    Scene update(UUID sceneId, int sceneIndex, String description, int durationSeconds, List<UUID> characterIds);
+    Scene update(UUID sceneId, int sceneIndex, String description, int durationSeconds, List<UUID> characterIds,
+                 List<DialogueLine> dialogue);
 
     /** Queues the scene for rendering to {@code stories/{Story Title}/scenes/}. */
     Scene render(UUID sceneId);

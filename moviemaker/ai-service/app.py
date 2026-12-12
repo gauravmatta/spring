@@ -94,7 +94,17 @@ def _wake_image_models():
         _voice[1].to(DEVICE)
 
 
-_scenes = video.SceneQueue(_gpu_lock, release_gpu=_park_image_models)
+def _synthesize(text: str, voice_preset: str):
+    """Speaks one piece of text. The caller must hold the GPU lock."""
+    processor, model = _load_voice()
+    _wake_image_models()
+    inputs = processor(text, voice_preset=voice_preset, return_tensors="pt").to(DEVICE)
+    with torch.inference_mode():
+        audio = model.generate(**inputs, do_sample=True)
+    return audio.cpu().float().numpy().squeeze(), model.generation_config.sample_rate
+
+
+_scenes = video.SceneQueue(_gpu_lock, release_gpu=_park_image_models, synthesize=_synthesize)
 
 
 def _load_sprite_pipe():
@@ -199,14 +209,13 @@ def voice(req: VoiceRequest):
     if req.voice_preset not in VOICE_IDS:
         raise HTTPException(400, f"Unknown voice preset {req.voice_preset!r}")
     with _gpu_lock:
-        processor, model = _load_voice()
-        _wake_image_models()
-        inputs = processor(req.text, voice_preset=req.voice_preset, return_tensors="pt").to(DEVICE)
-        with torch.inference_mode():
-            audio = model.generate(**inputs, do_sample=True)
-        samples = audio.cpu().float().numpy().squeeze()
-        rate = model.generation_config.sample_rate
+        samples, rate = _synthesize(req.text, req.voice_preset)
     return Response(content=_to_wav(samples, rate), media_type="audio/wav")
+
+
+class DialogueLine(BaseModel):
+    voice_preset: str
+    text: str = Field(min_length=1, max_length=500)
 
 
 class SceneRequest(BaseModel):
@@ -216,6 +225,7 @@ class SceneRequest(BaseModel):
     out_path: str = Field(min_length=1)
     engine: str | None = None
     seed: int = 0
+    dialogue: list[DialogueLine] = Field(default_factory=list, max_length=30)
 
 
 @app.post("/scenes", status_code=202)
@@ -228,7 +238,11 @@ def submit_scene(req: SceneRequest):
         raise HTTPException(400, f"Sprite file not found: {missing[0]}")
     if not os.path.isabs(req.out_path) or not req.out_path.endswith(".mp4"):
         raise HTTPException(400, "out_path must be an absolute .mp4 path")
-    job = _scenes.submit(req.prompt, req.duration_seconds, req.sprite_paths, req.out_path, engine, req.seed)
+    bad = [d.voice_preset for d in req.dialogue if d.voice_preset not in VOICE_IDS]
+    if bad:
+        raise HTTPException(400, f"Unknown voice preset {bad[0]!r}")
+    job = _scenes.submit(req.prompt, req.duration_seconds, req.sprite_paths, req.out_path, engine, req.seed,
+                         [d.model_dump() for d in req.dialogue])
     return job.view()
 
 

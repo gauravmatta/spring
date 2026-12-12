@@ -2,6 +2,7 @@ package com.moviemaker.service.impl;
 
 import com.moviemaker.ai.AiClient;
 import com.moviemaker.ai.AiServiceException;
+import com.moviemaker.dto.DialogueLine;
 import com.moviemaker.dto.Scene;
 import com.moviemaker.dto.SceneStatus;
 import com.moviemaker.dto.Story;
@@ -70,7 +71,7 @@ public class SceneServiceImpl implements SceneService {
 
     @Override
     public Scene create(UUID storyId, int sceneIndex, String description, int durationSeconds,
-                        List<UUID> characterIds) {
+                        List<UUID> characterIds, List<DialogueLine> dialogue) {
         try {
             return tx.execute(status -> {
                 Story story = stories.findById(storyId)
@@ -79,7 +80,9 @@ public class SceneServiceImpl implements SceneService {
                     throw duplicateIndex(sceneIndex);
                 }
                 List<StoryCharacter> cast = cast(storyId, characterIds);
-                return scenes.saveAndFlush(new Scene(story, sceneIndex, description.strip(), durationSeconds, cast));
+                checkSpeakers(dialogue, cast);
+                return scenes.saveAndFlush(
+                        new Scene(story, sceneIndex, description.strip(), durationSeconds, cast, dialogue));
             });
         } catch (DataIntegrityViolationException e) {
             throw duplicateIndex(sceneIndex);
@@ -88,7 +91,7 @@ public class SceneServiceImpl implements SceneService {
 
     @Override
     public Scene update(UUID sceneId, int sceneIndex, String description, int durationSeconds,
-                        List<UUID> characterIds) {
+                        List<UUID> characterIds, List<DialogueLine> dialogue) {
         try {
             return tx.execute(status -> {
                 Scene scene = get(sceneId);
@@ -100,7 +103,9 @@ public class SceneServiceImpl implements SceneService {
                 if (sceneIndex != scene.getSceneIndex() && scenes.existsByStoryIdAndSceneIndex(storyId, sceneIndex)) {
                     throw duplicateIndex(sceneIndex);
                 }
-                scene.edit(sceneIndex, description.strip(), durationSeconds, cast(storyId, characterIds));
+                List<StoryCharacter> cast = cast(storyId, characterIds);
+                checkSpeakers(dialogue, cast);
+                scene.edit(sceneIndex, description.strip(), durationSeconds, cast, dialogue);
                 return scenes.saveAndFlush(scene);
             });
         } catch (DataIntegrityViolationException e) {
@@ -123,11 +128,17 @@ public class SceneServiceImpl implements SceneService {
                     return storage.resolve(c.getSpritePath()).toString();
                 })
                 .toList();
+        Map<UUID, StoryCharacter> byId = new HashMap<>();
+        scene.getCharacters().forEach(c -> byId.put(c.getId(), c));
+        List<AiClient.SpokenLine> spoken = scene.getDialogue().stream()
+                .map(d -> new AiClient.SpokenLine(byId.get(d.characterId()).getVoicePreset(), d.text()))
+                .toList();
         String relative = storage.scenePath(scene.getStory().getTitle(), scene.getSceneIndex(), scene.getDescription());
 
         // The AI call happens outside a transaction; only recording the job id is transactional
         AiClient.RenderJob job = ai.submitScene(prompt(scene), scene.getDurationSeconds(), spritePaths,
-                storage.resolve(relative).toString(), ThreadLocalRandom.current().nextLong(0, Integer.MAX_VALUE));
+                storage.resolve(relative).toString(), ThreadLocalRandom.current().nextLong(0, Integer.MAX_VALUE),
+                spoken);
         jobs.put(sceneId, job.id());
         return tx.execute(status -> {
             Scene fresh = get(sceneId);
@@ -235,6 +246,16 @@ public class SceneServiceImpl implements SceneService {
 
     private void markFailed(UUID sceneId, String message) {
         tx.executeWithoutResult(status -> scenes.findById(sceneId).ifPresent(s -> s.failed(message)));
+    }
+
+    /** Everyone who speaks has to be on screen, otherwise there is no sprite for the voice to come from. */
+    private static void checkSpeakers(List<DialogueLine> dialogue, List<StoryCharacter> cast) {
+        var inScene = cast.stream().map(StoryCharacter::getId).collect(java.util.stream.Collectors.toSet());
+        for (DialogueLine line : dialogue) {
+            if (!inScene.contains(line.characterId())) {
+                throw new ConflictException("Every speaker must be one of the scene's sprites.");
+            }
+        }
     }
 
     /** The sprites chosen for a scene, in the order given, checked to belong to the story. */

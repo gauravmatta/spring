@@ -70,13 +70,14 @@ public class AiClient {
      * instead of uploading sprites and downloading a video of up to 5 minutes.
      */
     public RenderJob submitScene(String prompt, int durationSeconds, List<String> spritePaths, String outPath,
-                                 long seed) {
+                                 long seed, List<SpokenLine> dialogue) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("prompt", prompt);
         body.put("duration_seconds", durationSeconds);
         body.put("sprite_paths", spritePaths);
         body.put("out_path", outPath);
         body.put("seed", seed);
+        body.put("dialogue", dialogue);
         if (videoEngine != null && !videoEngine.isBlank()) {
             body.put("engine", videoEngine); // otherwise the AI service's VIDEO_ENGINE decides
         }
@@ -122,5 +123,9 @@ public class AiClient {
     }
 
     public record VoicePreset(String id, String label) {
+    }
+
+    /** A line of dialogue to voice into the scene's audio track. */
+    public record SpokenLine(@JsonProperty("voice_preset") String voicePreset, String text) {
     }
 }

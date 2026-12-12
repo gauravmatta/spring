@@ -144,3 +144,9 @@ input[type=range] { padding: 0; accent-color: var(--accent); }
 .render-progress .bar span { display: block; height: 100%; background: var(--accent); transition: width .5s; }
 .render-progress p { margin-top: 4px; }
 .scene-video { width: 100%; max-height: 420px; border-radius: 8px; background: #000; }
+
+/* Scene dialogue */
+.dialogue-line { display: flex; gap: 0.4rem; align-items: center; margin-bottom: 0.4rem; }
+.dialogue-line select { flex: 0 0 9rem; }
+.dialogue-line input { flex: 1; min-width: 0; }
+.scene-dialogue { margin: 0.4rem 0; padding-left: 1.1rem; font-size: 0.9rem; }

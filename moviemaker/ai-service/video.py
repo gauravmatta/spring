@@ -15,10 +15,12 @@ Two renderers, chosen with VIDEO_ENGINE:
 import os
 import shutil
 import subprocess
+import re
 import tempfile
 import threading
 import time
 import uuid
+import wave
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -268,6 +270,7 @@ class Job:
     out_path: str
     engine: str
     seed: int
+    dialogue: list = field(default_factory=list)  # [{"voice_preset": str, "text": str}], spoken in order
     status: str = "QUEUED"  # QUEUED, RENDERING, DONE, FAILED, CANCELLED
     clips_total: int = 0
     clips_done: int = 0
@@ -285,8 +288,10 @@ class Job:
 
 
 class SceneQueue:
-    def __init__(self, gpu_lock: threading.Lock, release_gpu=None):
+    def __init__(self, gpu_lock: threading.Lock, release_gpu=None, synthesize=None):
         self._gpu_lock = gpu_lock
+        # synthesize(text, voice_preset) -> (float samples, sample rate); called under the GPU lock
+        self._synthesize = synthesize
         # Called under the GPU lock before each clip: frees GPU memory held by other models (sprite, voice)
         self._release_gpu = release_gpu
         self._jobs: dict[str, Job] = {}
@@ -300,10 +305,10 @@ class SceneQueue:
             self._renderers[engine] = RENDERERS[engine]()
         return self._renderers[engine]
 
-    def submit(self, prompt, duration_seconds, sprite_paths, out_path, engine, seed) -> Job:
+    def submit(self, prompt, duration_seconds, sprite_paths, out_path, engine, seed, dialogue=None) -> Job:
         job = Job(id=uuid.uuid4().hex, prompt=prompt, duration_seconds=duration_seconds,
                   sprite_paths=sprite_paths, out_path=out_path, engine=engine, seed=seed,
-                  clips_total=clips_for(duration_seconds))
+                  dialogue=dialogue or [], clips_total=clips_for(duration_seconds))
         with self._cv:
             self._jobs[job.id] = job
             self._order.append(job.id)
@@ -335,6 +340,32 @@ class SceneQueue:
                 job.status, job.message, job.ended_at = "FAILED", f"{type(e).__name__}: {e}"[:1500], time.time()
                 torch.cuda.empty_cache()
 
+    def _record_dialogue(self, job: Job, workdir: str) -> str | None:
+        """Voices every line in order into one WAV. Returns its path, or None if the job was cancelled."""
+        if self._synthesize is None:
+            raise RuntimeError("This AI service has no voice support")
+        video_seconds = job.clips_total * CLIP_SECONDS
+        pieces, rate = [], None
+        for n, line in enumerate(job.dialogue, 1):
+            if job.cancel.is_set():
+                job.status, job.message, job.ended_at = "CANCELLED", "Cancelled", time.time()
+                return None
+            job.message = f"Recording voice line {n} of {len(job.dialogue)}"
+            for sentence in split_sentences(line["text"]):
+                with self._gpu_lock:
+                    samples, rate = self._synthesize(sentence, line["voice_preset"])
+                pieces += [samples, np.zeros(int(rate * SENTENCE_GAP), dtype=np.float32)]
+            pieces.append(np.zeros(int(rate * LINE_GAP), dtype=np.float32))
+        audio = np.concatenate(pieces)
+        seconds = len(audio) / rate
+        if seconds > video_seconds:
+            raise RuntimeError(
+                f"The dialogue takes {seconds:.0f} s to speak but the scene video is only {video_seconds:.0f} s. "
+                "Shorten the lines or make the scene longer.")
+        path = os.path.join(workdir, "dialogue.wav")
+        _write_wav(audio, rate, path)
+        return path
+
     def _run(self, job: Job):
         job.status, job.started_at = "RENDERING", time.time()
         renderer = self.renderer(job.engine)
@@ -342,6 +373,14 @@ class SceneQueue:
         frame = compose_start_frame(sprites, VIDEO_WIDTH, VIDEO_HEIGHT)
         workdir = tempfile.mkdtemp(prefix="scene-")
         try:
+            audio_path = None
+            if job.dialogue:
+                # Voices are quick next to the video model, so a line that can't fit fails the job up front
+                # instead of after hours of rendering.
+                job.message = "Recording the voices"
+                audio_path = self._record_dialogue(job, workdir)
+                if audio_path is None:
+                    return  # cancelled
             clip_files = []
             for i in range(job.clips_total):
                 if job.cancel.is_set():
@@ -364,10 +403,30 @@ class SceneQueue:
                 frame = frames[-1]
                 job.clips_done = i + 1
             job.message = "Joining clips"
-            _concat(clip_files, job.out_path)
+            _concat(clip_files, job.out_path, audio_path)
             job.status, job.message, job.ended_at = "DONE", None, time.time()
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
+
+
+# Pauses so lines don't run together
+SENTENCE_GAP = 0.2
+LINE_GAP = 0.6
+
+
+def split_sentences(text: str) -> list[str]:
+    """Bark loses the plot after ~13 s of speech, so long lines are voiced a sentence at a time."""
+    parts = [p.strip() for p in re.split(r"(?<=[.!?…])\s+", text.strip())]
+    return [p for p in parts if p] or [text.strip()]
+
+
+def _write_wav(samples: np.ndarray, rate: int, path: str):
+    pcm = (np.clip(samples, -1.0, 1.0) * 32767).astype(np.int16)
+    with wave.open(path, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(pcm.tobytes())
 
 
 def _write_mp4(frames: list[Image.Image], path: str):
@@ -383,16 +442,21 @@ def _write_mp4(frames: list[Image.Image], path: str):
         raise RuntimeError("ffmpeg failed to encode a clip")
 
 
-def _concat(parts: list[str], out_path: str):
+def _concat(parts: list[str], out_path: str, audio_path: str | None = None):
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     listing = out_path + ".parts.txt"
     tmp = out_path + ".part.mp4"
     with open(listing, "w") as f:
         for p in parts:
             f.write(f"file '{p}'\n")
+    cmd = [FFMPEG, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listing]
+    if audio_path:
+        # Copy the video as is, encode the voices to AAC and pad them with silence to the video's length
+        cmd += ["-i", audio_path, "-c:v", "copy", "-c:a", "aac", "-b:a", "128k", "-af", "apad", "-shortest"]
+    else:
+        cmd += ["-c", "copy"]
     try:
-        subprocess.run([FFMPEG, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listing,
-                        "-c", "copy", "-movflags", "+faststart", tmp], check=True)
+        subprocess.run(cmd + ["-movflags", "+faststart", tmp], check=True)
         os.replace(tmp, out_path)  # never leave a half-written video at the final path
     finally:
         for p in (listing, tmp):
