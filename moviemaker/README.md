@@ -120,7 +120,7 @@ frontend/src/
 | `SPRITE_BASE_MODEL`, `SPRITE_LORA` (ai-service) | `stable-diffusion-v1-5/stable-diffusion-v1-5`, `VaroDZAKY/Varo_pixel_Art` |
 | `SPRITE_STEPS`, `SPRITE_GUIDANCE`, `VOICE_MODEL` (ai-service) | `40`, `11.0`, `suno/bark-small` |
 | `VIDEO_ENGINE` (Spring Boot or ai-service) | `wan` (real AI video) or `preview` (fast, no AI) |
-| `WAN_MODEL`, `WAN_STEPS`, `WAN_GUIDANCE` (ai-service) | `Wan-AI/Wan2.2-TI2V-5B-Diffusers`, `30`, `5.0` |
+| `WAN_MODEL`, `WAN_STEPS`, `WAN_GUIDANCE` (ai-service) | `Wan-AI/Wan2.2-TI2V-5B-Diffusers`, `50`, `5.0` |
 | `VIDEO_WIDTH`, `VIDEO_HEIGHT`, `VIDEO_FPS`, `CLIP_FRAMES` (ai-service) | `704`, `384`, `24`, `121` (frames must be 4k+1) |
 
 ## Backend packages

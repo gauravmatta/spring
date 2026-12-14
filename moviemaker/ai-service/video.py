@@ -49,7 +49,7 @@ VIDEO_DENOISE = float(os.getenv("VIDEO_DENOISE", "4"))
 VIDEO_SMOOTH = os.getenv("VIDEO_SMOOTH", "1") != "0"
 # Frames per clip must be 4k+1 for Wan's VAE. 121 frames = 5.04 s at 24 fps.
 CLIP_FRAMES = int(os.getenv("CLIP_FRAMES", "121"))
-WAN_STEPS = int(os.getenv("WAN_STEPS", "30"))
+WAN_STEPS = int(os.getenv("WAN_STEPS", "50"))
 WAN_GUIDANCE = float(os.getenv("WAN_GUIDANCE", "5.0"))
 
 CLIP_SECONDS = (CLIP_FRAMES - 1) / VIDEO_FPS
