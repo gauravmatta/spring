@@ -55,8 +55,9 @@ WAN_GUIDANCE = float(os.getenv("WAN_GUIDANCE", "5.0"))
 CLIP_SECONDS = (CLIP_FRAMES - 1) / VIDEO_FPS
 
 NEGATIVE = (
-    "blurry, low quality, distorted, deformed characters, extra limbs, text, watermark, "
-    "static image, frozen, jittery, flickering"
+    "blurry, low quality, worst quality, JPEG artifacts, compression artifacts, distorted, deformed characters, "
+    "extra limbs, fused fingers, poorly drawn, ugly, overexposed, text, subtitles, watermark, "
+    "static image, still picture, frozen, jittery, flickering, messy background"
 )
 
 
@@ -97,7 +98,10 @@ def compose_start_frame(sprites: list[Image.Image], width: int, height: int) -> 
     slot_w = width // n
     size = min(int(height * 0.85), int(slot_w * 0.95))
     for i, sprite in enumerate(sprites):
-        s = _key_background(sprite).resize((size, size), Image.NEAREST)  # NEAREST keeps the pixel-art edges crisp
+        keyed = _key_background(sprite)
+        # Sprites are ~512 px and rarely a whole multiple of `size`, so NEAREST when shrinking gives uneven pixel
+        # blocks and shimmering edges that Wan then animates. Shrink with a proper filter; NEAREST only to enlarge.
+        s = keyed.resize((size, size), Image.LANCZOS if size < keyed.width else Image.NEAREST)
         x = i * slot_w + (slot_w - size) // 2
         y = height - size - int(height * 0.04)
         frame.paste(s, (x, y), s)
@@ -471,8 +475,16 @@ def _output_filter(w: int, h: int) -> list[str]:
         chain.append(f"hqdn3d=0:0:{VIDEO_DENOISE}:{VIDEO_DENOISE}")  # temporal only, so pixel edges stay crisp
     if VIDEO_UPSCALE > 1:
         ow, oh = (int(round(w * VIDEO_UPSCALE / 2)) * 2, int(round(h * VIDEO_UPSCALE / 2)) * 2)  # even sizes for yuv420p
-        chain += [f"scale={ow}:{oh}:flags=lanczos", "unsharp=5:5:0.8:5:5:0.0"]
+        # accurate_rnd + full_chroma_int avoid the chroma bleed and rounding banding of the default scaler
+        chain += [f"scale={ow}:{oh}:flags=lanczos+accurate_rnd+full_chroma_int", "unsharp=5:5:0.8:5:5:0.0"]
     return ["-vf", ",".join(chain)] if chain else []
+
+
+# Players assume BT.709 for HD video. Convert with that matrix and say so, otherwise ffmpeg converts with BT.601 and
+# leaves the file untagged, which shifts every colour a little (greens and reds most).
+_COLOUR_TAGS = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
+# libx264 only writes the primaries and transfer tags when told directly
+_X264_COLOUR = "colorprim=bt709:transfer=bt709:colormatrix=bt709"
 
 
 def _write_mp4(frames: list[Image.Image], path: str):
@@ -481,7 +493,8 @@ def _write_mp4(frames: list[Image.Image], path: str):
     proc = subprocess.Popen(
         [FFMPEG, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}",
          "-r", str(VIDEO_FPS), "-i", "-",
-         "-c:v", "libx264", "-preset", "fast", "-pix_fmt", "yuv444p", "-crf", "8", path],
+         "-vf", "scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=yuv444p",
+         "-c:v", "libx264", "-preset", "fast", "-crf", "8", *_COLOUR_TAGS, "-x264-params", _X264_COLOUR, path],
         stdin=subprocess.PIPE)
     for f in frames:
         proc.stdin.write(np.asarray(f.convert("RGB"), dtype=np.uint8).tobytes())
@@ -502,7 +515,9 @@ def _concat(parts: list[str], out_path: str, audio_path: str | None = None):
         cmd += ["-i", audio_path, "-map", "0:v", "-map", "1:a"]
     # Filter the whole scene in one pass so the smoothing reaches across clip joins
     cmd += [*_output_filter(VIDEO_WIDTH, VIDEO_HEIGHT),
-            "-c:v", "libx264", "-preset", "slow", "-pix_fmt", "yuv420p", "-crf", "16"]
+            "-c:v", "libx264", "-preset", "slower", "-profile:v", "high", "-pix_fmt", "yuv420p", "-crf", "14",
+            # aq-mode 3 keeps bits in flat and dark areas, where banding and blocking show most
+            "-x264-params", f"aq-mode=3:aq-strength=0.9:deblock=-1,-1:ref=5:bframes=5:{_X264_COLOUR}", *_COLOUR_TAGS]
     if audio_path:
         # Encode the voices to AAC and pad them with silence to the video's length
         cmd += ["-c:a", "aac", "-b:a", "128k", "-af", "apad", "-shortest"]
