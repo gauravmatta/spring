@@ -39,6 +39,11 @@ VIDEO_HEIGHT = int(os.getenv("VIDEO_HEIGHT", "384"))
 VIDEO_FPS = int(os.getenv("VIDEO_FPS", "24"))
 # Saved videos are upscaled by this factor (Lanczos + light sharpen). 1 = off. 2 turns 704x384 into 1408x768.
 VIDEO_UPSCALE = float(os.getenv("VIDEO_UPSCALE", "2"))
+# Wan's VAE works in 16 px steps, so its output is soft even when the prompt asks for crisp pixel art, and smooth
+# upscaling only makes that softer. With a grid size above 0 the saved video is instead averaged down to blocks of this
+# many pixels and enlarged with nearest-neighbour, so every pixel is a hard-edged square. Must divide the video size
+# (4 and 8 do for the default 704x384). 0 = off, use the smooth Lanczos upscale instead.
+VIDEO_PIXEL_GRID = int(os.getenv("VIDEO_PIXEL_GRID", "4"))
 # Each clip after the first starts from its predecessor's last frame. With ANCHOR_BLEND between 0 and 1 that frame is
 # cross-faded with the original opening frame, but any value in between hands Wan a double exposure (two heads, two
 # outlines), which it then animates as real and the characters fall apart. So leave it at 0 (chain), or set it to 1
@@ -535,15 +540,20 @@ def _write_wav(samples: np.ndarray, rate: int, path: str):
 
 def _output_filter(w: int, h: int) -> list[str]:
     """
-    Frame smoothing, temporal denoise, then Lanczos upscale and a light sharpen. Run once over the joined scene, so
-    clip joins are smoothed too. Applied only to the saved video, never fed back to Wan.
+    Frame smoothing, temporal denoise, then either a pixel-grid snap (VIDEO_PIXEL_GRID) or a Lanczos upscale with a
+    light sharpen. Run once over the joined scene, so clip joins are smoothed too. Applied only to the saved video,
+    never fed back to Wan.
     """
     chain = []
     if VIDEO_SMOOTH:
         chain.append("tmix=frames=3:weights=1 2 1")
     if VIDEO_DENOISE > 0:
         chain.append(f"hqdn3d=0:0:{VIDEO_DENOISE}:{VIDEO_DENOISE}")  # temporal only, so pixel edges stay crisp
-    if VIDEO_UPSCALE > 1:
+    if VIDEO_PIXEL_GRID > 1:
+        g = VIDEO_PIXEL_GRID
+        factor = max(1, round(g * max(VIDEO_UPSCALE, 1)))  # whole number, so every block ends up the same size
+        chain += [f"scale={w // g}:{h // g}:flags=area", f"scale={(w // g) * factor}:{(h // g) * factor}:flags=neighbor"]
+    elif VIDEO_UPSCALE > 1:
         ow, oh = (int(round(w * VIDEO_UPSCALE / 2)) * 2, int(round(h * VIDEO_UPSCALE / 2)) * 2)  # even sizes for yuv420p
         # accurate_rnd + full_chroma_int avoid the chroma bleed and rounding banding of the default scaler
         chain += [f"scale={ow}:{oh}:flags=lanczos+accurate_rnd+full_chroma_int", "unsharp=5:5:0.8:5:5:0.0"]
