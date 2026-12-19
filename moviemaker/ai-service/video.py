@@ -75,7 +75,19 @@ NEGATIVE = (
 
 
 def clips_for(duration_seconds: int) -> int:
+    # Python's round() sends halves to the even number (15 s = 4.5 clips -> 4); frontend/src/sceneTiming.js copies this
     return max(1, round(duration_seconds / CLIP_SECONDS))
+
+
+SCENE_STEP_SECONDS, SCENE_MAX_SECONDS = 5, 300  # the scene length slider's step and maximum
+
+
+def _length_that_fits(speech_seconds: float) -> str:
+    """The advice for dialogue that runs over: the shortest scene length on the slider whose video is long enough."""
+    for d in range(SCENE_STEP_SECONDS, SCENE_MAX_SECONDS + 1, SCENE_STEP_SECONDS):
+        if clips_for(d) * CLIP_SECONDS >= speech_seconds:
+            return f"at least {d} s long"
+    return "longer"
 
 
 # ---------------------------------------------------------------------------------------------
@@ -442,9 +454,10 @@ class SceneQueue:
         audio = np.concatenate(pieces)
         seconds = len(audio) / rate
         if seconds > video_seconds:
+            # One decimal place: whole seconds can print "13 s" for both sides (13.6 vs 13.3) and read as a bug
             raise RuntimeError(
-                f"The dialogue takes {seconds:.0f} s to speak but the scene video is only {video_seconds:.0f} s. "
-                "Shorten the lines or make the scene longer.")
+                f"The dialogue takes {seconds:.1f} s to speak but the scene video is only {video_seconds:.1f} s. "
+                f"Shorten the lines or make the scene {_length_that_fits(seconds)}.")
         path = os.path.join(workdir, "dialogue.wav")
         _write_wav(audio, rate, path)
         return path

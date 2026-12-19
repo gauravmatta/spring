@@ -81,6 +81,9 @@ button.link { background: none; color: var(--muted); padding: 0; font-weight: 40
 .grid .check input { width: auto; }
 @media (max-width: 520px) { .grid { grid-template-columns: 1fr; } }
 .error { color: var(--error); margin: 0; font-size: 13px; min-height: 1em; }
+.fit-warn, .fit-error { margin: 6px 0 0; padding: 6px 10px; border-radius: 8px; border-left: 3px solid currentColor; }
+.fit-warn { color: var(--muted); background: var(--bg); }
+.fit-error { color: var(--error); background: var(--bg); }
 .muted { color: var(--muted); }
 .hint { font-size: 12px; color: var(--muted); }
 code { font-size: 12px; background: var(--bg); padding: 1px 4px; border-radius: 4px; }

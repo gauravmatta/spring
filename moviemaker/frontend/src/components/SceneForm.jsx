@@ -1,9 +1,30 @@
 import { useState } from "react";
 import { api, SCENE_MAX_SECONDS, SCENE_MIN_SECONDS } from "../api.js";
 import { formatDuration } from "./SceneCard.jsx";
+import { CLIP_SECONDS, clipsFor, lengthThatFits, speechSeconds, videoSeconds } from "../sceneTiming.js";
 
 const PRESETS = [5, 15, 30, 60, 120, 300];
-const CLIP_SECONDS = 5;
+const SLIDER = { step: 5, max: SCENE_MAX_SECONDS };
+
+/**
+ * Warns when the dialogue probably won't fit in the video. It's an estimate (Bark's pace varies), so it never blocks
+ * saving; the render itself voices the lines first and stops within seconds if they really don't fit.
+ */
+function dialogueFit(lines, seconds) {
+  if (lines.length === 0) return null;
+  const speech = speechSeconds(lines);
+  const video = videoSeconds(seconds);
+  if (speech.high <= video) return null;
+  const fits = lengthThatFits(speech.high, SLIDER);
+  const advice = fits ? ` Make the scene at least ${formatDuration(fits)} or shorten the lines.` : " Shorten the lines.";
+  const est = `about ${speech.low.toFixed(0)}–${speech.high.toFixed(0)} s to speak`;
+  return speech.low > video
+    ? { level: "error", text: `The dialogue won't fit: it takes ${est}, but the video is ${video.toFixed(1)} s.${advice}` }
+    : {
+        level: "warn",
+        text: `The dialogue might not fit: it takes ${est} (voices vary), and the video is ${video.toFixed(1)} s. If it runs over, the render stops after voicing.${advice}`,
+      };
+}
 
 /** Add or edit a scene: index, what happens, how long, and which sprites appear (in order). */
 export default function SceneForm({ storyId, characters, scene, defaultIndex, usedIndexes, onSaved, onCancelEdit }) {
@@ -33,7 +54,8 @@ export default function SceneForm({ storyId, characters, scene, defaultIndex, us
       return next;
     });
   const lines = dialogue.filter((l) => l.text.trim());
-  const clips = Math.max(1, Math.round(seconds / CLIP_SECONDS));
+  const clips = clipsFor(Number(seconds));
+  const fit = dialogueFit(lines, Number(seconds));
 
   const submit = async (e) => {
     e.preventDefault();
@@ -172,9 +194,15 @@ export default function SceneForm({ storyId, characters, scene, defaultIndex, us
           <button type="button" className="link" onClick={addLine} disabled={speakers.length === 0}>
             + Add a line
           </button>
+          {fit && (
+            <p className={`fit-${fit.level} small`} role="status">
+              {fit.text}
+            </p>
+          )}
         </fieldset>
         <p className="hint wide">
-          Rendered as {clips} clip{clips === 1 ? "" : "s"} of ~{CLIP_SECONDS}s with Wan 2.2. On this laptop's GPU
+          Rendered as {clips} clip{clips === 1 ? "" : "s"} of {CLIP_SECONDS.toFixed(1)} s with Wan 2.2 (
+          {videoSeconds(Number(seconds)).toFixed(1)} s of video). On this laptop's GPU
           each clip takes a long time, so a long scene can render for hours. You can leave the page while it runs.
         </p>
         <div className="wide row">
