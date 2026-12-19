@@ -12,3 +12,4 @@ fastapi
 uvicorn[standard]
 pillow
 numpy
+rembg[cpu]

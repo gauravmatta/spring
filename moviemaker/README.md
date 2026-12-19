@@ -2,7 +2,7 @@
 
 Turn actors, their voices and scene scripts into a movie.
 
-Start a story with a unique title and cast funny characters, each with an AI-drawn pixel-art sprite
+Start a story with a unique title and cast funny characters, each with an AI-drawn realistic sprite
 and an AI voice. Then describe numbered scenes, choose which sprites appear and how long each runs
 (up to 5 minutes), and render them into video with Wan 2.2.
 
@@ -14,12 +14,18 @@ React (frontend/) ──> Spring Boot :8080 ──> Postgres   (stories, charact
 
 | What | HuggingFace model | Speed on RTX 3050 6GB (warm) |
 |---|---|---|
-| Sprite (512×512 pixel-art PNG) | [Varo Pixel Art LoRA](https://huggingface.co/VaroDZAKY/Varo_pixel_Art) on [`stable-diffusion-v1-5`](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5) | ~8 s |
+| Sprite (512×768 transparent PNG, photorealistic) | [`Realistic Vision 5.1`](https://huggingface.co/SG161222/Realistic_Vision_V5.1_noVAE) + [`sd-vae-ft-mse`](https://huggingface.co/stabilityai/sd-vae-ft-mse), hires-fix pass, background cut out with [rembg](https://github.com/danielgatis/rembg) | ~40 s |
 | Voice (24 kHz WAV) | [`suno/bark-small`](https://huggingface.co/suno/bark-small) | ~10 s per short line |
 | Scene video (704×384, 24 fps MP4) | [`Wan-AI/Wan2.2-TI2V-5B-Diffusers`](https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B-Diffusers) image-to-video, 4-bit | slow: see below |
 
-The sprite and voice models use about 4.5 GB of VRAM and download ~4 GB into `~/.cache/huggingface` on first use.
-The LoRA's trigger word `pixelart_style` is added to every sprite prompt for you.
+The sprite and voice models use about 4.5 GB of VRAM and download ~5 GB into `~/.cache/huggingface` on first use.
+Realistic sprites come out better the more you describe: age, build, face, hair and clothes. Style words (photo,
+lighting, full body, plain backdrop) are added to every sprite prompt for you.
+
+**Art style.** `ART_STYLE=realistic` (default) draws lifelike characters and backdrops, and the video prompt asks Wan
+for live-action film. `ART_STYLE=pixel` brings back the retro look (the [Varo Pixel Art LoRA](https://huggingface.co/VaroDZAKY/Varo_pixel_Art)
+on SD 1.5, with the video snapped to a pixel grid). Both are defined in `ai-service/style.py`. Sprites you made earlier keep
+their old look until you press new sprite on them; regenerate the whole cast after switching so a scene is consistent.
 
 ### Scene videos with Wan 2.2
 
@@ -29,10 +35,10 @@ quantised to 4-bit and moved between CPU and GPU as it runs, at a reduced 704×3
 
 How a scene is rendered:
 
-1. The sprite model paints an empty pixel-art backdrop of the scene description (the setting, no characters). The
-   chosen sprites are placed side by side in front of it, left to right in the order you picked them. That image is
-   the first frame.
-2. Wan animates ~5 s clips from it, prompted with the scene description, each character's name and look, and a pixel-art style hint.
+1. The sprite model paints an empty backdrop of the scene description (the setting, no characters). The
+   chosen sprites are placed side by side in front of it, left to right in the order you picked them, each with a soft
+   contact shadow. That image is the first frame.
+2. Wan animates ~3 s clips from it, prompted with the scene description, each character's name and look, and the art style's hint.
 3. Each clip starts from the previous clip's last frame, so a 5-minute scene is a chain of 60 clips.
 4. The clips are joined into one MP4 in the story's `scenes/` folder.
 
@@ -119,13 +125,16 @@ frontend/src/
 | `DB_USER` / `DB_PASSWORD` | `postgres` / `postgres` |
 | `MOVIEMAKER_STORAGE` | the folder the app starts in (project root with `mvn spring-boot:run`) |
 | `AI_SERVICE_URL` | `http://localhost:8001` |
-| `SPRITE_BASE_MODEL`, `SPRITE_LORA` (ai-service) | `stable-diffusion-v1-5/stable-diffusion-v1-5`, `VaroDZAKY/Varo_pixel_Art` |
-| `SPRITE_STEPS`, `SPRITE_GUIDANCE`, `VOICE_MODEL` (ai-service) | `40`, `11.0`, `suno/bark-small` |
+| `ART_STYLE` (ai-service) | `realistic` or `pixel`. Sets the defaults of everything below that is marked *per style* |
+| `SPRITE_BASE_MODEL`, `SPRITE_LORA`, `SPRITE_VAE` (ai-service) | per style: `SG161222/Realistic_Vision_V5.1_noVAE`, none, `stabilityai/sd-vae-ft-mse` (pixel: SD 1.5, `VaroDZAKY/Varo_pixel_Art`, none) |
+| `SPRITE_STEPS`, `SPRITE_GUIDANCE`, `SPRITE_WIDTH`, `SPRITE_HEIGHT` (ai-service) | per style: `30`, `5.5`, `512`, `768` (pixel: `40`, `11.0`, `512`, `512`) |
+| `SPRITE_HIRES_SCALE`, `SPRITE_HIRES_STRENGTH`, `SPRITE_CUTOUT` (ai-service) | per style: `1.5`, `0.4`, `1` (pixel: off). Hires-fix pass for sharper detail; transparent background. `SPRITE_HIRES_SCALE=0` is ~2x faster |
+| `VOICE_MODEL` (ai-service) | `suno/bark-small` |
 | `VIDEO_ENGINE` (Spring Boot or ai-service) | `wan` (real AI video) or `preview` (fast, no AI) |
 | `WAN_MODEL`, `WAN_STEPS`, `WAN_GUIDANCE` (ai-service) | `Wan-AI/Wan2.2-TI2V-5B-Diffusers`, `50`, `5.0` |
 | `VIDEO_WIDTH`, `VIDEO_HEIGHT`, `VIDEO_FPS`, `CLIP_FRAMES` (ai-service) | `704`, `384`, `24`, `81` (frames must be 4k+1) |
-| `VIDEO_PIXEL_GRID`, `VIDEO_UPSCALE` (ai-service) | `4` (snap the saved video to hard 4 px blocks, enlarged 2x; `0` = smooth Lanczos upscale instead), `2` |
-| `SCENE_BACKGROUND` (ai-service) | `ai` (paint a pixel-art backdrop of the scene description behind the sprites, ~20 s) or `plain` (flat colour) |
+| `VIDEO_PIXEL_GRID`, `VIDEO_UPSCALE` (ai-service) | per style: `0` (pixel: `4`, snap the saved video to hard 4 px blocks, enlarged 2x; `0` = smooth Lanczos upscale instead), `2` |
+| `SCENE_BACKGROUND` (ai-service) | `ai` (paint a backdrop of the scene description behind the sprites, ~20 s) or `plain` (flat colour) |
 | `ANCHOR_BLEND`, `COLOUR_LOCK`, `VIDEO_SMOOTH` (ai-service) | `0` (chain clips; `1` restarts each from the opening frame), `1` (keep colours from drifting), `0` (frame blending off) |
 
 ## Backend packages
@@ -152,7 +161,7 @@ com.moviemaker
 | GET | `/api/stories` | All stories, newest first, each with `characterCount` |
 | GET | `/api/stories/{id}` | One story with its characters |
 | POST | `/api/stories/{id}/characters` | `{name, description, voicePreset, voiceSampleText}` |
-| POST | `/api/characters/{id}/sprite` | `{seed?}`. Omit the seed to get a new random look |
+| POST | `/api/characters/{id}/sprite` | `{seed?, description?}`. Omit the seed to get a new random look. A description replaces the character's look (and is saved) before drawing |
 | POST | `/api/characters/{id}/voice` | `{voicePreset?, sampleText?}` |
 | DELETE | `/api/characters/{id}` | |
 | GET | `/api/voices` | The available Bark speaker presets |

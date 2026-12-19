@@ -13,6 +13,7 @@ Spring Boot app calls. Models are loaded lazily on first use and cached.
 Run:  .venv/bin/uvicorn app:app --host 127.0.0.1 --port 8001
 """
 
+import gc
 import io
 import os
 import threading
@@ -29,12 +30,14 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 import video
+from PIL import Image
+from style import ART_STYLE, STYLE
 
-# Varo Pixel Art LoRA: retro RPG sprite style on top of Stable Diffusion 1.5.
-# https://huggingface.co/VaroDZAKY/Varo_pixel_Art
-SPRITE_BASE_MODEL = os.getenv("SPRITE_BASE_MODEL", "stable-diffusion-v1-5/stable-diffusion-v1-5")
-SPRITE_LORA = os.getenv("SPRITE_LORA", "VaroDZAKY/Varo_pixel_Art")
-SPRITE_MODEL = f"{SPRITE_BASE_MODEL} + {SPRITE_LORA}"
+# The sprite model, per ART_STYLE (see style.py): Realistic Vision 5.1 by default, or the Varo Pixel Art LoRA on SD 1.5.
+SPRITE_BASE_MODEL = os.getenv("SPRITE_BASE_MODEL", STYLE.base_model)
+SPRITE_LORA = os.getenv("SPRITE_LORA", STYLE.lora)
+SPRITE_VAE = os.getenv("SPRITE_VAE", STYLE.vae)
+SPRITE_MODEL = " + ".join(m for m in (SPRITE_BASE_MODEL, SPRITE_LORA, SPRITE_VAE) if m)
 VOICE_MODEL = os.getenv("VOICE_MODEL", "suno/bark-small")
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 DTYPE = torch.float16 if DEVICE == "cuda" else torch.float32
@@ -54,31 +57,23 @@ VOICE_PRESETS = [
 ]
 VOICE_IDS = {v["id"] for v in VOICE_PRESETS}
 
-# "pixelart_style" is the LoRA's trigger word; the rest follows the model card's recommended prompt.
-SPRITE_STYLE = (
-    "pixelart_style, {prompt}, single funny character, full body, "
-    "sharp pixel edges, flat colors, no gradient, plain background"
-)
-SPRITE_NEGATIVE = (
-    "blurry, realistic, 3d, gradient, smooth shading, watermark, text, "
-    "multiple characters, cropped"
-)
-# Scene backdrops use the same model: the setting only, with the characters left out (they are added as sprites).
-BACKGROUND_STYLE = (
-    "pixelart_style, {prompt}, empty scenery, background only, wide side view game level, "
-    "sharp pixel edges, flat colors, no gradient"
-)
-BACKGROUND_NEGATIVE = (
-    "people, person, character, human, face, body, animal, text, watermark, blurry, realistic, 3d, "
-    "gradient, smooth shading, cropped"
-)
-# The card suggests 100 steps; 40 looks nearly identical and is ~2.5x faster on a laptop GPU.
-SPRITE_STEPS = int(os.getenv("SPRITE_STEPS", "40"))
-SPRITE_GUIDANCE = float(os.getenv("SPRITE_GUIDANCE", "11.0"))
+SPRITE_STEPS = int(os.getenv("SPRITE_STEPS", str(STYLE.steps)))
+SPRITE_GUIDANCE = float(os.getenv("SPRITE_GUIDANCE", str(STYLE.guidance)))
+SPRITE_WIDTH = int(os.getenv("SPRITE_WIDTH", str(STYLE.width)))
+SPRITE_HEIGHT = int(os.getenv("SPRITE_HEIGHT", str(STYLE.height)))
+# Hires fix: the first picture is enlarged by this factor and redrawn at low strength, which sharpens faces, eyes, hands
+# and fabric that SD 1.5 leaves mushy at its native size. <= 1 turns it off.
+SPRITE_HIRES_SCALE = float(os.getenv("SPRITE_HIRES_SCALE", str(STYLE.hires_scale)))
+SPRITE_HIRES_STRENGTH = float(os.getenv("SPRITE_HIRES_STRENGTH", str(STYLE.hires_strength)))
+# Cut the character out of its background (rembg), so the sprite is a transparent PNG with clean, soft edges.
+SPRITE_CUTOUT = os.getenv("SPRITE_CUTOUT", "1" if STYLE.cutout else "0") != "0"
+CUTOUT_MODEL = os.getenv("CUTOUT_MODEL", "isnet-general-use")
 
 app = FastAPI(title="MovieMaker AI")
 _gpu_lock = threading.Lock()  # one generation at a time on a 6 GB card
 _sprite_pipe = None
+_hires_pipe = None  # img2img pipeline sharing the sprite pipeline's weights
+_cutout_session = None
 _voice = None  # (processor, model)
 
 
@@ -103,6 +98,25 @@ def _wake_image_models():
         _voice[1].to(DEVICE)
 
 
+def _free_gpu_cache():
+    """Drops unreferenced tensors and returns cached blocks to the driver."""
+    gc.collect()
+    if DEVICE == "cuda":
+        torch.cuda.empty_cache()
+
+
+def _wake_sprite_model_only():
+    """
+    Puts the sprite model on the GPU and the voice model in system RAM. A sprite never needs the voice model, and the
+    hires pass needs the room: Bark's weights and SD's together left too little for a 768x1152 redraw on a 6 GB card.
+    """
+    if _voice is not None and _voice[1].device.type == "cuda":
+        _voice[1].to("cpu")
+    _free_gpu_cache()
+    if _sprite_pipe is not None and _sprite_pipe.unet.device.type != DEVICE:
+        _sprite_pipe.to(DEVICE)
+
+
 def _synthesize(text: str, voice_preset: str):
     """Speaks one piece of text. The caller must hold the GPU lock."""
     processor, model = _load_voice()
@@ -113,21 +127,63 @@ def _synthesize(text: str, voice_preset: str):
     return audio.cpu().float().numpy().squeeze(), model.generation_config.sample_rate
 
 
-def _paint_background(prompt: str, seed: int, width: int, height: int):
-    """Paints an empty pixel-art backdrop of the scene's setting. The caller must hold the GPU lock."""
+def _draw(prompt: str, negative: str, seed: int, width: int, height: int) -> Image.Image:
+    """
+    Draws one picture with the sprite model, then (if SPRITE_HIRES_SCALE > 1) redraws it larger at low strength for
+    detail. The caller must hold the GPU lock.
+    """
     pipe = _load_sprite_pipe()
-    _wake_image_models()
+    try:
+        return _draw_once(pipe, prompt, negative, seed, width, height)
+    except torch.OutOfMemoryError:
+        # Something else (a parked model coming back, a fragmented cache) held the room: clear up and try once more
+        _free_gpu_cache()
+        return _draw_once(pipe, prompt, negative, seed, width, height)
+    finally:
+        _free_gpu_cache()
+
+
+def _draw_once(pipe, prompt: str, negative: str, seed: int, width: int, height: int) -> Image.Image:
+    _wake_sprite_model_only()
     generator = torch.Generator(device=DEVICE).manual_seed(seed)
     with torch.inference_mode():
-        return pipe(
-            prompt=BACKGROUND_STYLE.format(prompt=prompt),
-            negative_prompt=BACKGROUND_NEGATIVE,
+        image = pipe(
+            prompt=prompt,
+            negative_prompt=negative,
             num_inference_steps=SPRITE_STEPS,
             guidance_scale=SPRITE_GUIDANCE,
             width=width,
             height=height,
             generator=generator,
         ).images[0]
+        if SPRITE_HIRES_SCALE > 1:
+            size = tuple(int(v * SPRITE_HIRES_SCALE) // 8 * 8 for v in image.size)
+            image = _hires()(
+                prompt=prompt,
+                negative_prompt=negative,
+                image=image.resize(size, Image.LANCZOS),
+                strength=SPRITE_HIRES_STRENGTH,
+                num_inference_steps=SPRITE_STEPS,
+                guidance_scale=SPRITE_GUIDANCE,
+                generator=generator,
+            ).images[0]
+    return image
+
+
+def _paint_background(prompt: str, seed: int, width: int, height: int):
+    """Paints an empty backdrop of the scene's setting, in the art style. The caller must hold the GPU lock."""
+    image = _draw(STYLE.background_prompt.format(prompt=prompt), STYLE.background_negative, seed, width, height)
+    return image.resize((width, height), Image.LANCZOS)
+
+
+def _cut_out(image: Image.Image) -> Image.Image:
+    """Returns the character as RGBA with everything around it transparent. Runs on the CPU, so it needs no GPU lock."""
+    global _cutout_session
+    from rembg import new_session, remove
+
+    if _cutout_session is None:
+        _cutout_session = new_session(CUTOUT_MODEL, providers=["CPUExecutionProvider"])
+    return remove(image, session=_cutout_session, post_process_mask=True)
 
 
 _scenes = video.SceneQueue(_gpu_lock, release_gpu=_park_image_models, synthesize=_synthesize,
@@ -137,18 +193,37 @@ _scenes = video.SceneQueue(_gpu_lock, release_gpu=_park_image_models, synthesize
 def _load_sprite_pipe():
     global _sprite_pipe
     if _sprite_pipe is None:
-        from diffusers import StableDiffusionPipeline
+        from diffusers import AutoencoderKL, DPMSolverMultistepScheduler, StableDiffusionPipeline
 
-        pipe = StableDiffusionPipeline.from_pretrained(
-            SPRITE_BASE_MODEL,
-            torch_dtype=DTYPE,
-            variant="fp16" if DTYPE == torch.float16 else None,
-            safety_checker=None,
-            requires_safety_checker=False,
-        )
-        _attach_lora(pipe)
+        extra = {}
+        if SPRITE_VAE:
+            extra["vae"] = AutoencoderKL.from_pretrained(SPRITE_VAE, torch_dtype=DTYPE)
+        kwargs = dict(torch_dtype=DTYPE, safety_checker=None, requires_safety_checker=False, **extra)
+        try:  # half-precision weights are a smaller download, but not every model publishes them
+            pipe = StableDiffusionPipeline.from_pretrained(
+                SPRITE_BASE_MODEL, variant="fp16" if DTYPE == torch.float16 else None, **kwargs)
+        except (OSError, ValueError):
+            pipe = StableDiffusionPipeline.from_pretrained(SPRITE_BASE_MODEL, **kwargs)
+        if STYLE.scheduler == "dpmpp_karras":
+            pipe.scheduler = DPMSolverMultistepScheduler.from_config(
+                pipe.scheduler.config, algorithm_type="dpmsolver++", use_karras_sigmas=True)
+        if SPRITE_LORA:
+            _attach_lora(pipe)
+        # The hires pass decodes up to 768x1152; decoding in tiles keeps that inside a 6 GB card
+        pipe.vae.enable_tiling()
         _sprite_pipe = pipe.to(DEVICE)
     return _sprite_pipe
+
+
+def _hires():
+    global _hires_pipe
+    if _hires_pipe is None:
+        from diffusers import StableDiffusionImg2ImgPipeline
+
+        # from_pipe shares the weights, and casts them in place to its dtype, which defaults to float32. Without
+        # passing ours, the first hires pass doubles the sprite model's GPU memory and the next request runs out.
+        _hires_pipe = StableDiffusionImg2ImgPipeline.from_pipe(_load_sprite_pipe(), torch_dtype=DTYPE)
+    return _hires_pipe
 
 
 def _attach_lora(pipe):
@@ -195,6 +270,9 @@ def health():
         "status": "ok",
         "device": DEVICE,
         "gpu": torch.cuda.get_device_name(0) if DEVICE == "cuda" else None,
+        "art_style": ART_STYLE,
+        "gpu_allocated_mb": round(torch.cuda.memory_allocated() / 2**20) if DEVICE == "cuda" else None,
+        "gpu_reserved_mb": round(torch.cuda.memory_reserved() / 2**20) if DEVICE == "cuda" else None,
         "sprite_model": SPRITE_MODEL,
         "voice_model": VOICE_MODEL,
         "sprite_loaded": _sprite_pipe is not None,
@@ -213,19 +291,10 @@ def voices():
 @app.post("/sprite")
 def sprite(req: SpriteRequest):
     with _gpu_lock:
-        pipe = _load_sprite_pipe()
-        _wake_image_models()
-        generator = torch.Generator(device=DEVICE).manual_seed(req.seed)
-        with torch.inference_mode():
-            image = pipe(
-                prompt=SPRITE_STYLE.format(prompt=req.prompt),
-                negative_prompt=SPRITE_NEGATIVE,
-                num_inference_steps=SPRITE_STEPS,
-                guidance_scale=SPRITE_GUIDANCE,
-                width=512,
-                height=512,
-                generator=generator,
-            ).images[0]
+        image = _draw(STYLE.sprite_prompt.format(prompt=req.prompt), STYLE.sprite_negative, req.seed,
+                      SPRITE_WIDTH, SPRITE_HEIGHT)
+    if SPRITE_CUTOUT:
+        image = _cut_out(image)
     buf = io.BytesIO()
     image.save(buf, format="PNG")
     return Response(content=buf.getvalue(), media_type="image/png")

@@ -23,8 +23,12 @@ export const api = {
 
   addCharacter: (storyId, character) =>
     request(`/api/stories/${storyId}/characters`, { method: "POST", body: character }),
-  generateSprite: (characterId, seed) =>
-    request(`/api/characters/${characterId}/sprite`, { method: "POST", body: seed == null ? {} : { seed } }),
+  // description (optional) replaces the character's look before the sprite is drawn
+  generateSprite: (characterId, description, seed) =>
+    request(`/api/characters/${characterId}/sprite`, {
+      method: "POST",
+      body: { ...(seed == null ? {} : { seed }), ...(description ? { description } : {}) },
+    }),
   generateVoice: (characterId, voicePreset, sampleText) =>
     request(`/api/characters/${characterId}/voice`, { method: "POST", body: { voicePreset, sampleText } }),
   deleteCharacter: (characterId) => request(`/api/characters/${characterId}`, { method: "DELETE" }),

@@ -47,7 +47,7 @@ export default function AddCharacterForm({ storyId, voices, existingNames, onAdd
           <VoiceSelect voices={voices} value={form.voicePreset} onChange={set("voicePreset")} />
         </label>
         <label className="wide">
-          Look (drawn as a pixel-art sprite by the Varo Pixel Art LoRA)
+          Look (age, build, face, hair, clothes: the more detail, the more lifelike the sprite)
           <textarea
             value={form.description}
             onChange={set("description")}

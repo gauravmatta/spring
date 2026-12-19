@@ -278,7 +278,10 @@ public class SceneServiceImpl implements SceneService {
         }).toList();
     }
 
-    /** Text prompt for the video model: the scene, who is in it, and the visual style of the sprites. */
+    /**
+     * Text prompt for the video model: the scene and who is in it. The AI service puts the art style's look in front
+     * (ART_STYLE in ai-service/style.py), so it always matches the sprites.
+     */
     static String prompt(Scene scene) {
         StringBuilder who = new StringBuilder();
         List<StoryCharacter> cast = scene.getCharacters();
@@ -290,7 +293,6 @@ public class SceneServiceImpl implements SceneService {
             who.append(c.getName()).append(" (").append(c.getDescription()).append(")");
         }
         return scene.getDescription() + ". Characters: " + who + ". "
-                + "2D retro pixel art game scene with flat colours, crisp square pixels and thick black outlines. "
                 + "Fixed camera, no zoom. Each character keeps exactly the same shape, size and colours throughout "
                 + "and moves with small, simple, smooth gestures. No other people or objects appear. "
                 + "Background details move gently.";

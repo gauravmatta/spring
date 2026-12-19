@@ -25,9 +25,11 @@ from dataclasses import dataclass, field
 
 import numpy as np
 import torch
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 import imageio_ffmpeg
+
+from style import STYLE
 
 FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
 
@@ -47,7 +49,8 @@ SCENE_BACKGROUND = os.getenv("SCENE_BACKGROUND", "ai")
 # upscaling only makes that softer. With a grid size above 0 the saved video is instead averaged down to blocks of this
 # many pixels and enlarged with nearest-neighbour, so every pixel is a hard-edged square. Must divide the video size
 # (4 and 8 do for the default 704x384). 0 = off, use the smooth Lanczos upscale instead.
-VIDEO_PIXEL_GRID = int(os.getenv("VIDEO_PIXEL_GRID", "4"))
+# Default per ART_STYLE: 4 for pixel art, 0 for realistic.
+VIDEO_PIXEL_GRID = int(os.getenv("VIDEO_PIXEL_GRID", str(STYLE.pixel_grid)))
 # Each clip after the first starts from its predecessor's last frame. With ANCHOR_BLEND between 0 and 1 that frame is
 # cross-faded with the original opening frame, but any value in between hands Wan a double exposure (two heads, two
 # outlines), which it then animates as real and the characters fall apart. So leave it at 0 (chain), or set it to 1
@@ -74,8 +77,14 @@ NEGATIVE = (
     "extra limbs, fused fingers, poorly drawn, ugly, overexposed, text, subtitles, watermark, "
     "static image, still picture, frozen, jittery, flickering, messy background, "
     "extra people, crowd, duplicate characters, two heads, characters merging, morphing, melting, transformation, "
-    "objects appearing out of nowhere, ghosting, double exposure, smeared, camera zoom, camera shake, scene cut"
+    "objects appearing out of nowhere, ghosting, double exposure, smeared, camera zoom, camera shake, scene cut, "
+    + STYLE.video_negative
 )
+
+
+def styled_prompt(prompt: str) -> str:
+    """The Wan prompt with the art style's look described in front, so the video matches the sprites."""
+    return f"{STYLE.video_hint} {prompt}"
 
 
 def clips_for(duration_seconds: int) -> int:
@@ -99,7 +108,12 @@ def _length_that_fits(speech_seconds: float) -> str:
 # ---------------------------------------------------------------------------------------------
 
 def _key_background(sprite: Image.Image) -> Image.Image:
-    """Returns the sprite as RGBA with its plain background (flood-filled in from the corners) made transparent."""
+    """
+    Returns the sprite as RGBA with its background transparent. A sprite that is already cut out (a realistic one) keeps
+    its own soft-edged mask; otherwise the plain background is flood-filled in from the corners.
+    """
+    if sprite.mode == "RGBA" and sprite.getchannel("A").getextrema()[0] < 255:
+        return sprite
     rgb = sprite.convert("RGB")
     marker = (255, 0, 255)
     filled = rgb.copy()
@@ -160,32 +174,49 @@ def compose_start_frame(sprites: list[Image.Image], width: int, height: int,
     Stands the sprites side by side, left to right, on one shared background so Wan sees a single scene.
     The background is the given backdrop picture, or else a flat fill of the sprites' own background colour.
     """
-    sprites = [s.convert("RGB") for s in sprites]
-    bg = _average_edge_colour(sprites) if sprites else (200, 200, 200)
+    keyed = [_trim(_key_background(s)) for s in sprites]
     if background is not None:
         frame = background.convert("RGB").resize((width, height), Image.LANCZOS)
     else:
-        frame = Image.new("RGB", (width, height), bg)
-    if not sprites:
+        frame = Image.new("RGB", (width, height), _average_edge_colour(keyed) if keyed else (200, 200, 200))
+    if not keyed:
         return frame
-    n = len(sprites)
+    n = len(keyed)
     slot_w = width // n
-    size = min(int(height * 0.85), int(slot_w * 0.95))
-    for i, sprite in enumerate(sprites):
-        keyed = _key_background(sprite)
-        # Sprites are ~512 px and rarely a whole multiple of `size`, so NEAREST when shrinking gives uneven pixel
+    floor = height - int(height * 0.04)
+    for i, sprite in enumerate(keyed):
+        # Fit the sprite in its slot keeping its proportions: realistic ones are tall portraits, pixel ones square
+        scale = min(height * 0.85 / sprite.height, slot_w * 0.95 / sprite.width)
+        size = (max(1, round(sprite.width * scale)), max(1, round(sprite.height * scale)))
+        # Sprites are ~512 px and rarely a whole multiple of the target, so NEAREST when shrinking gives uneven pixel
         # blocks and shimmering edges that Wan then animates. Shrink with a proper filter; NEAREST only to enlarge.
-        s = keyed.resize((size, size), Image.LANCZOS if size < keyed.width else Image.NEAREST)
-        x = i * slot_w + (slot_w - size) // 2
-        y = height - size - int(height * 0.04)
+        s = sprite.resize(size, Image.LANCZOS if scale < 1 else Image.NEAREST)
+        x = i * slot_w + (slot_w - size[0]) // 2
+        y = floor - size[1]
+        if STYLE.cutout:
+            _drop_shadow(frame, x, floor, size[0])
         frame.paste(s, (x, y), s)
     return frame
+
+
+def _trim(sprite: Image.Image) -> Image.Image:
+    """Crops the transparent margin away, so the feet stand on the floor line and characters of a scene match in size."""
+    box = sprite.getchannel("A").point(lambda a: 255 if a > 16 else 0).getbbox()
+    return sprite.crop(box) if box else sprite
+
+
+def _drop_shadow(frame: Image.Image, x: int, floor: int, w: int):
+    """A soft contact shadow under a character's feet, so a cut-out figure stands on the ground instead of floating."""
+    shadow = Image.new("L", frame.size, 0)
+    ImageDraw.Draw(shadow).ellipse((x + w * 0.12, floor - w * 0.05, x + w * 0.88, floor + w * 0.05), fill=110)
+    shadow = shadow.filter(ImageFilter.GaussianBlur(max(2, w // 18)))
+    frame.paste(Image.new("RGB", frame.size, (0, 0, 0)), (0, 0), shadow)
 
 
 def _average_edge_colour(images: list[Image.Image]) -> tuple[int, int, int]:
     px = []
     for im in images:
-        a = np.asarray(im.resize((64, 64)))
+        a = np.asarray(im.convert("RGB").resize((64, 64)))
         px.append(np.concatenate([a[0], a[-1], a[:, 0], a[:, -1]]))
     return tuple(int(c) for c in np.concatenate(px).mean(axis=0))
 
@@ -306,7 +337,7 @@ class WanRenderer:
 
         # Encoded on the CPU; the pipeline only casts supplied embeddings, so put them on the GPU here
         gpu = pipe._execution_device
-        prompt_embeds = self._embed(prompt).to(gpu)
+        prompt_embeds = self._embed(styled_prompt(prompt)).to(gpu)
         negative_embeds = self._embed(NEGATIVE).to(gpu)
         with torch.inference_mode():
             out = pipe(

@@ -59,16 +59,18 @@ public class CharacterServiceImpl implements CharacterService {
     }
 
     @Override
-    public StoryCharacter generateSprite(UUID characterId, Long seed) {
+    public StoryCharacter generateSprite(UUID characterId, Long seed, String description) {
         StoryCharacter character = getWithStory(characterId);
         long useSeed = seed != null ? seed : ThreadLocalRandom.current().nextLong(0, Integer.MAX_VALUE);
-        String prompt = character.getName() + ", " + character.getDescription();
+        String look = description != null && !description.isBlank() ? description.strip() : character.getDescription();
+        String prompt = character.getName() + ", " + look;
 
         byte[] png = ai.generateSprite(prompt, useSeed);
         String path = storage.saveSprite(character.getStory().getTitle(), character.getName(), png);
 
         return tx.execute(status -> {
             StoryCharacter fresh = get(characterId);
+            fresh.updateDescription(look);
             fresh.spriteGenerated(prompt, useSeed, path);
             return fresh;
         });

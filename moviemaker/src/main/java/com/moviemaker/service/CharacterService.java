@@ -19,12 +19,14 @@ public interface CharacterService {
     StoryCharacter create(UUID storyId, String name, String description, String voicePreset, String voiceSampleText);
 
     /**
-     * Draws a new sprite with the Varo Pixel Art LoRA and saves it to
+     * Draws a new sprite in the AI service's art style (realistic by default) and saves it to
      * {@code stories/{Story Title}/sprite/{Character Name}.png}.
      *
-     * @param seed {@code null} picks a random seed, so regenerating gives a new look
+     * @param seed        {@code null} picks a random seed, so regenerating gives a new look
+     * @param description {@code null} or blank keeps the character's look; otherwise it replaces it (and is saved),
+     *                    so the sprite and later scene prompts use the new wording
      */
-    StoryCharacter generateSprite(UUID characterId, Long seed);
+    StoryCharacter generateSprite(UUID characterId, Long seed, String description);
 
     /**
      * Records the character's voice sample, optionally switching preset and line first.

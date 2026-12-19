@@ -72,6 +72,10 @@ public class StoryCharacter {
         updatedAt = Instant.now();
     }
 
+    public void updateDescription(String description) {
+        this.description = description;
+    }
+
     public void spriteGenerated(String prompt, long seed, String path) {
         this.spritePrompt = prompt;
         this.spriteSeed = seed;

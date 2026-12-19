@@ -35,8 +35,10 @@ public class CharacterController {
     }
 
     @PostMapping("/characters/{id}/sprite")
-    public CharacterView generateSprite(@PathVariable UUID id, @RequestBody(required = false) GenerateSprite req) {
-        return CharacterView.of(characters.generateSprite(id, req == null ? null : req.seed()));
+    public CharacterView generateSprite(@PathVariable UUID id,
+                                        @Valid @RequestBody(required = false) GenerateSprite req) {
+        return CharacterView.of(characters.generateSprite(id, req == null ? null : req.seed(),
+                req == null ? null : req.description()));
     }
 
     @PostMapping("/characters/{id}/voice")
@@ -63,7 +65,7 @@ public class CharacterController {
             @NotBlank @Size(max = 500) String voiceSampleText) {
     }
 
-    public record GenerateSprite(Long seed) {
+    public record GenerateSprite(Long seed, @Size(max = 2000) String description) {
     }
 
     public record GenerateVoice(
