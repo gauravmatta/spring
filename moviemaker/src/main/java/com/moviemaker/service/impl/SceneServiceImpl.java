@@ -290,8 +290,10 @@ public class SceneServiceImpl implements SceneService {
             who.append(c.getName()).append(" (").append(c.getDescription()).append(")");
         }
         return scene.getDescription() + ". Characters: " + who + ". "
-                + "Retro pixel art video game animation, characters move and act out the scene, "
-                + "smooth motion, consistent characters, cartoon style.";
+                + "2D retro pixel art game scene with flat colours, crisp square pixels and thick black outlines. "
+                + "Fixed camera, no zoom. Each character keeps exactly the same shape, size and colours throughout "
+                + "and moves with small, simple, smooth gestures. No other people or objects appear. "
+                + "Background details move gently.";
     }
 
     private static ConflictException duplicateIndex(int index) {

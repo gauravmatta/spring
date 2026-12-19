@@ -121,7 +121,8 @@ frontend/src/
 | `SPRITE_STEPS`, `SPRITE_GUIDANCE`, `VOICE_MODEL` (ai-service) | `40`, `11.0`, `suno/bark-small` |
 | `VIDEO_ENGINE` (Spring Boot or ai-service) | `wan` (real AI video) or `preview` (fast, no AI) |
 | `WAN_MODEL`, `WAN_STEPS`, `WAN_GUIDANCE` (ai-service) | `Wan-AI/Wan2.2-TI2V-5B-Diffusers`, `50`, `5.0` |
-| `VIDEO_WIDTH`, `VIDEO_HEIGHT`, `VIDEO_FPS`, `CLIP_FRAMES` (ai-service) | `704`, `384`, `24`, `121` (frames must be 4k+1) |
+| `VIDEO_WIDTH`, `VIDEO_HEIGHT`, `VIDEO_FPS`, `CLIP_FRAMES` (ai-service) | `704`, `384`, `24`, `81` (frames must be 4k+1) |
+| `ANCHOR_BLEND`, `COLOUR_LOCK`, `VIDEO_SMOOTH` (ai-service) | `0` (chain clips; `1` restarts each from the opening frame), `1` (keep colours from drifting), `0` (frame blending off) |
 
 ## Backend packages
 

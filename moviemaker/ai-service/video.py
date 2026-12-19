@@ -39,16 +39,22 @@ VIDEO_HEIGHT = int(os.getenv("VIDEO_HEIGHT", "384"))
 VIDEO_FPS = int(os.getenv("VIDEO_FPS", "24"))
 # Saved videos are upscaled by this factor (Lanczos + light sharpen). 1 = off. 2 turns 704x384 into 1408x768.
 VIDEO_UPSCALE = float(os.getenv("VIDEO_UPSCALE", "2"))
-# Each clip after the first starts from its predecessor's last frame blended with the original opening frame by
-# this fraction (0 = pure chaining, 1 = always restart from the original). Stops damage piling up over clips.
-ANCHOR_BLEND = float(os.getenv("ANCHOR_BLEND", "0.25"))
+# Each clip after the first starts from its predecessor's last frame. With ANCHOR_BLEND between 0 and 1 that frame is
+# cross-faded with the original opening frame, but any value in between hands Wan a double exposure (two heads, two
+# outlines), which it then animates as real and the characters fall apart. So leave it at 0 (chain), or set it to 1
+# to restart every clip from the clean opening frame (no decay, but the scene jumps back at each join).
+ANCHOR_BLEND = float(os.getenv("ANCHOR_BLEND", "0"))
+# When chaining, pull the last frame's overall brightness and tint back to the opening frame's, because chained Wan
+# clips slowly wash out or shift colour. 0 = off, 1 = full correction.
+COLOUR_LOCK = float(os.getenv("COLOUR_LOCK", "1"))
 # Temporal denoise strength for the saved video: calms the frame-to-frame shimmer. 0 = off.
 VIDEO_DENOISE = float(os.getenv("VIDEO_DENOISE", "4"))
-# Blends each frame with its neighbours (weights 1-2-1) in the saved video. Wan 2.2 decodes 4 frames per latent,
-# which shows up as a stutter every 4 frames, and chained clips jump where they join; this evens both out. 0 = off.
-VIDEO_SMOOTH = os.getenv("VIDEO_SMOOTH", "1") != "0"
-# Frames per clip must be 4k+1 for Wan's VAE. 121 frames = 5.04 s at 24 fps.
-CLIP_FRAMES = int(os.getenv("CLIP_FRAMES", "121"))
+# Blends each frame with its neighbours (weights 1-2-1) in the saved video. Evens out Wan's 4-frame stutter, but leaves
+# a faint copy of every moving edge in the frames either side, which smears pixel art. Off by default. 1 = on.
+VIDEO_SMOOTH = os.getenv("VIDEO_SMOOTH", "0") != "0"
+# Frames per clip must be 4k+1 for Wan's VAE. 81 frames = 3.33 s at 24 fps. Shorter clips mean the chain restarts from
+# the (anchor-blended) last frame sooner, before Wan's drift in a long clip breaks the characters apart.
+CLIP_FRAMES = int(os.getenv("CLIP_FRAMES", "81"))
 WAN_STEPS = int(os.getenv("WAN_STEPS", "50"))
 WAN_GUIDANCE = float(os.getenv("WAN_GUIDANCE", "5.0"))
 
@@ -57,7 +63,9 @@ CLIP_SECONDS = (CLIP_FRAMES - 1) / VIDEO_FPS
 NEGATIVE = (
     "blurry, low quality, worst quality, JPEG artifacts, compression artifacts, distorted, deformed characters, "
     "extra limbs, fused fingers, poorly drawn, ugly, overexposed, text, subtitles, watermark, "
-    "static image, still picture, frozen, jittery, flickering, messy background"
+    "static image, still picture, frozen, jittery, flickering, messy background, "
+    "extra people, crowd, duplicate characters, two heads, characters merging, morphing, melting, transformation, "
+    "objects appearing out of nowhere, ghosting, double exposure, smeared, camera zoom, camera shake, scene cut"
 )
 
 
@@ -82,9 +90,47 @@ def _key_background(sprite: Image.Image) -> Image.Image:
     alpha = (np.abs(keep - np.array(marker)).sum(axis=2) > 0).astype(np.uint8) * 255
     if alpha.mean() < 255 * 0.03:  # keyed away almost everything: the background wasn't plain, keep the sprite whole
         alpha[:] = 255
+    else:
+        alpha = _drop_stray_blobs(alpha)
     out = rgb.convert("RGBA")
     out.putalpha(Image.fromarray(alpha))
     return out
+
+
+STRAY_BLOB_FRACTION = 0.10  # a separate piece smaller than this share of the biggest one is treated as junk
+
+
+def _drop_stray_blobs(alpha: np.ndarray) -> np.ndarray:
+    """
+    Clears small detached specks from a sprite's mask. Sprite generation often leaves stray blobs near the edges
+    (for example by the feet); Wan reads them as objects and grows them into coloured clutter over the scene.
+    Pieces at least STRAY_BLOB_FRACTION the size of the largest piece (a held item, a floating hat) are kept.
+    """
+    h, w = alpha.shape
+    fg = alpha > 0
+    label = np.zeros((h, w), dtype=np.int32)
+    sizes = [0]  # sizes[n] = pixel count of component n
+    for sy, sx in zip(*np.nonzero(fg)):
+        if label[sy, sx]:
+            continue
+        n = len(sizes)
+        label[sy, sx] = n
+        stack, count = [(sy, sx)], 0
+        while stack:
+            y, x = stack.pop()
+            count += 1
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    ny, nx = y + dy, x + dx
+                    if 0 <= ny < h and 0 <= nx < w and fg[ny, nx] and not label[ny, nx]:
+                        label[ny, nx] = n
+                        stack.append((ny, nx))
+        sizes.append(count)
+    if len(sizes) <= 2:
+        return alpha
+    keep = np.array([s >= STRAY_BLOB_FRACTION * max(sizes) for s in sizes])
+    keep[0] = False
+    return np.where(keep[label], alpha, 0).astype(np.uint8)
 
 
 def compose_start_frame(sprites: list[Image.Image], width: int, height: int) -> Image.Image:
@@ -433,14 +479,38 @@ class SceneQueue:
                 part = os.path.join(workdir, f"clip{i:03d}.mp4")
                 _write_mp4(frames if i == 0 else frames[1:], part)
                 clip_files.append(part)
-                # Blend toward the original opening frame so quality and character looks can't decay clip by clip
-                frame = Image.blend(frames[-1].convert("RGB"), anchor, ANCHOR_BLEND) if ANCHOR_BLEND > 0 else frames[-1]
+                frame = _next_start(frames[-1], anchor)
                 job.clips_done = i + 1
             job.message = "Joining clips"
             _concat(clip_files, job.out_path, audio_path)
             job.status, job.message, job.ended_at = "DONE", None, time.time()
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
+
+
+def _next_start(last: Image.Image, anchor: Image.Image) -> Image.Image:
+    """The frame the next clip starts from: the previous clip's last frame, or the opening frame (see ANCHOR_BLEND)."""
+    last = last.convert("RGB")
+    if ANCHOR_BLEND >= 1:
+        return anchor
+    if ANCHOR_BLEND > 0:
+        return Image.blend(last, anchor, ANCHOR_BLEND)
+    return _match_colours(last, anchor, COLOUR_LOCK) if COLOUR_LOCK > 0 else last
+
+
+def _match_colours(frame: Image.Image, reference: Image.Image, strength: float) -> Image.Image:
+    """
+    Moves each colour channel's mean (brightness and tint) to the reference's, and its spread part of the way, so
+    colour drift can't build up over chained clips. The spread change is capped: the scene may have gained detail
+    since the opening frame, and matching it fully would flatten that.
+    """
+    f = np.asarray(frame, dtype=np.float32)
+    r = np.asarray(reference.convert("RGB"), dtype=np.float32)
+    fm, rm = f.mean(axis=(0, 1)), r.mean(axis=(0, 1))
+    scale = np.clip(r.std(axis=(0, 1)) / (f.std(axis=(0, 1)) + 1e-3), 0.9, 1.1)
+    corrected = (f - fm) * scale + rm
+    out = f + strength * (corrected - f)
+    return Image.fromarray(np.clip(out + 0.5, 0, 255).astype(np.uint8))
 
 
 # Pauses so lines don't run together
