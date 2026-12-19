@@ -39,6 +39,10 @@ VIDEO_HEIGHT = int(os.getenv("VIDEO_HEIGHT", "384"))
 VIDEO_FPS = int(os.getenv("VIDEO_FPS", "24"))
 # Saved videos are upscaled by this factor (Lanczos + light sharpen). 1 = off. 2 turns 704x384 into 1408x768.
 VIDEO_UPSCALE = float(os.getenv("VIDEO_UPSCALE", "2"))
+# What the characters stand in front of. "ai" paints a pixel-art backdrop of the scene's setting with the sprite model
+# before the video starts, so Wan animates a real place instead of a flat colour (which it fills with drifting
+# smudges). "plain" uses the flat colour of the sprites' own background, as before.
+SCENE_BACKGROUND = os.getenv("SCENE_BACKGROUND", "ai")
 # Wan's VAE works in 16 px steps, so its output is soft even when the prompt asks for crisp pixel art, and smooth
 # upscaling only makes that softer. With a grid size above 0 the saved video is instead averaged down to blocks of this
 # many pixels and enlarged with nearest-neighbour, so every pixel is a hard-edged square. Must divide the video size
@@ -150,11 +154,18 @@ def _drop_stray_blobs(alpha: np.ndarray) -> np.ndarray:
     return np.where(keep[label], alpha, 0).astype(np.uint8)
 
 
-def compose_start_frame(sprites: list[Image.Image], width: int, height: int) -> Image.Image:
-    """Stands the sprites side by side, left to right, on one shared background so Wan sees a single scene."""
+def compose_start_frame(sprites: list[Image.Image], width: int, height: int,
+                        background: Image.Image | None = None) -> Image.Image:
+    """
+    Stands the sprites side by side, left to right, on one shared background so Wan sees a single scene.
+    The background is the given backdrop picture, or else a flat fill of the sprites' own background colour.
+    """
     sprites = [s.convert("RGB") for s in sprites]
     bg = _average_edge_colour(sprites) if sprites else (200, 200, 200)
-    frame = Image.new("RGB", (width, height), bg)
+    if background is not None:
+        frame = background.convert("RGB").resize((width, height), Image.LANCZOS)
+    else:
+        frame = Image.new("RGB", (width, height), bg)
     if not sprites:
         return frame
     n = len(sprites)
@@ -366,6 +377,7 @@ class Job:
     engine: str
     seed: int
     dialogue: list = field(default_factory=list)  # [{"voice_preset": str, "text": str}], spoken in order
+    background_prompt: str | None = None  # the setting to paint behind the sprites; None = flat colour
     status: str = "QUEUED"  # QUEUED, RENDERING, DONE, FAILED, CANCELLED
     clips_total: int = 0
     clips_done: int = 0
@@ -383,8 +395,10 @@ class Job:
 
 
 class SceneQueue:
-    def __init__(self, gpu_lock: threading.Lock, release_gpu=None, synthesize=None):
+    def __init__(self, gpu_lock: threading.Lock, release_gpu=None, synthesize=None, paint_background=None):
         self._gpu_lock = gpu_lock
+        # paint_background(prompt, seed, width, height) -> PIL image; called under the GPU lock
+        self._paint_background = paint_background
         # synthesize(text, voice_preset) -> (float samples, sample rate); called under the GPU lock
         self._synthesize = synthesize
         # Called under the GPU lock before each clip: frees GPU memory held by other models (sprite, voice)
@@ -400,10 +414,12 @@ class SceneQueue:
             self._renderers[engine] = RENDERERS[engine]()
         return self._renderers[engine]
 
-    def submit(self, prompt, duration_seconds, sprite_paths, out_path, engine, seed, dialogue=None) -> Job:
+    def submit(self, prompt, duration_seconds, sprite_paths, out_path, engine, seed, dialogue=None,
+               background_prompt=None) -> Job:
         job = Job(id=uuid.uuid4().hex, prompt=prompt, duration_seconds=duration_seconds,
                   sprite_paths=sprite_paths, out_path=out_path, engine=engine, seed=seed,
-                  dialogue=dialogue or [], clips_total=clips_for(duration_seconds))
+                  dialogue=dialogue or [], background_prompt=background_prompt,
+                  clips_total=clips_for(duration_seconds))
         with self._cv:
             self._jobs[job.id] = job
             self._order.append(job.id)
@@ -466,7 +482,15 @@ class SceneQueue:
         job.status, job.started_at = "RENDERING", time.time()
         renderer = self.renderer(job.engine)
         sprites = [Image.open(p) for p in job.sprite_paths]
-        frame = compose_start_frame(sprites, VIDEO_WIDTH, VIDEO_HEIGHT)
+        backdrop = None
+        if job.background_prompt and SCENE_BACKGROUND == "ai" and self._paint_background:
+            job.message = "Painting the backdrop"
+            with self._gpu_lock:
+                backdrop = self._paint_background(job.background_prompt, job.seed, VIDEO_WIDTH, VIDEO_HEIGHT)
+            if job.cancel.is_set():
+                job.status, job.message, job.ended_at = "CANCELLED", "Cancelled", time.time()
+                return
+        frame = compose_start_frame(sprites, VIDEO_WIDTH, VIDEO_HEIGHT, backdrop)
         anchor = frame
         workdir = tempfile.mkdtemp(prefix="scene-")
         try:

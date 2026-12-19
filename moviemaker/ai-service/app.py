@@ -63,6 +63,15 @@ SPRITE_NEGATIVE = (
     "blurry, realistic, 3d, gradient, smooth shading, watermark, text, "
     "multiple characters, cropped"
 )
+# Scene backdrops use the same model: the setting only, with the characters left out (they are added as sprites).
+BACKGROUND_STYLE = (
+    "pixelart_style, {prompt}, empty scenery, background only, wide side view game level, "
+    "sharp pixel edges, flat colors, no gradient"
+)
+BACKGROUND_NEGATIVE = (
+    "people, person, character, human, face, body, animal, text, watermark, blurry, realistic, 3d, "
+    "gradient, smooth shading, cropped"
+)
 # The card suggests 100 steps; 40 looks nearly identical and is ~2.5x faster on a laptop GPU.
 SPRITE_STEPS = int(os.getenv("SPRITE_STEPS", "40"))
 SPRITE_GUIDANCE = float(os.getenv("SPRITE_GUIDANCE", "11.0"))
@@ -104,7 +113,25 @@ def _synthesize(text: str, voice_preset: str):
     return audio.cpu().float().numpy().squeeze(), model.generation_config.sample_rate
 
 
-_scenes = video.SceneQueue(_gpu_lock, release_gpu=_park_image_models, synthesize=_synthesize)
+def _paint_background(prompt: str, seed: int, width: int, height: int):
+    """Paints an empty pixel-art backdrop of the scene's setting. The caller must hold the GPU lock."""
+    pipe = _load_sprite_pipe()
+    _wake_image_models()
+    generator = torch.Generator(device=DEVICE).manual_seed(seed)
+    with torch.inference_mode():
+        return pipe(
+            prompt=BACKGROUND_STYLE.format(prompt=prompt),
+            negative_prompt=BACKGROUND_NEGATIVE,
+            num_inference_steps=SPRITE_STEPS,
+            guidance_scale=SPRITE_GUIDANCE,
+            width=width,
+            height=height,
+            generator=generator,
+        ).images[0]
+
+
+_scenes = video.SceneQueue(_gpu_lock, release_gpu=_park_image_models, synthesize=_synthesize,
+                           paint_background=_paint_background)
 
 
 def _load_sprite_pipe():
@@ -226,6 +253,7 @@ class SceneRequest(BaseModel):
     engine: str | None = None
     seed: int = 0
     dialogue: list[DialogueLine] = Field(default_factory=list, max_length=30)
+    background_prompt: str | None = Field(default=None, max_length=4000)  # the setting to paint behind the sprites
 
 
 @app.post("/scenes", status_code=202)
@@ -242,7 +270,7 @@ def submit_scene(req: SceneRequest):
     if bad:
         raise HTTPException(400, f"Unknown voice preset {bad[0]!r}")
     job = _scenes.submit(req.prompt, req.duration_seconds, req.sprite_paths, req.out_path, engine, req.seed,
-                         [d.model_dump() for d in req.dialogue])
+                         [d.model_dump() for d in req.dialogue], req.background_prompt)
     return job.view()
 
 

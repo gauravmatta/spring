@@ -70,9 +70,10 @@ public class AiClient {
      * instead of uploading sprites and downloading a video of up to 5 minutes.
      */
     public RenderJob submitScene(String prompt, int durationSeconds, List<String> spritePaths, String outPath,
-                                 long seed, List<SpokenLine> dialogue) {
+                                 long seed, List<SpokenLine> dialogue, String backgroundPrompt) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("prompt", prompt);
+        body.put("background_prompt", backgroundPrompt); // the setting to paint behind the sprites
         body.put("duration_seconds", durationSeconds);
         body.put("sprite_paths", spritePaths);
         body.put("out_path", outPath);

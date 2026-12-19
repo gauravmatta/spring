@@ -138,7 +138,7 @@ public class SceneServiceImpl implements SceneService {
         // The AI call happens outside a transaction; only recording the job id is transactional
         AiClient.RenderJob job = ai.submitScene(prompt(scene), scene.getDurationSeconds(), spritePaths,
                 storage.resolve(relative).toString(), ThreadLocalRandom.current().nextLong(0, Integer.MAX_VALUE),
-                spoken);
+                spoken, scene.getDescription());
         jobs.put(sceneId, job.id());
         return tx.execute(status -> {
             Scene fresh = get(sceneId);

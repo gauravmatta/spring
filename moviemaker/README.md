@@ -29,7 +29,9 @@ quantised to 4-bit and moved between CPU and GPU as it runs, at a reduced 704×3
 
 How a scene is rendered:
 
-1. The chosen sprites are placed side by side, left to right in the order you picked them. That image is the first frame.
+1. The sprite model paints an empty pixel-art backdrop of the scene description (the setting, no characters). The
+   chosen sprites are placed side by side in front of it, left to right in the order you picked them. That image is
+   the first frame.
 2. Wan animates ~5 s clips from it, prompted with the scene description, each character's name and look, and a pixel-art style hint.
 3. Each clip starts from the previous clip's last frame, so a 5-minute scene is a chain of 60 clips.
 4. The clips are joined into one MP4 in the story's `scenes/` folder.
@@ -123,6 +125,7 @@ frontend/src/
 | `WAN_MODEL`, `WAN_STEPS`, `WAN_GUIDANCE` (ai-service) | `Wan-AI/Wan2.2-TI2V-5B-Diffusers`, `50`, `5.0` |
 | `VIDEO_WIDTH`, `VIDEO_HEIGHT`, `VIDEO_FPS`, `CLIP_FRAMES` (ai-service) | `704`, `384`, `24`, `81` (frames must be 4k+1) |
 | `VIDEO_PIXEL_GRID`, `VIDEO_UPSCALE` (ai-service) | `4` (snap the saved video to hard 4 px blocks, enlarged 2x; `0` = smooth Lanczos upscale instead), `2` |
+| `SCENE_BACKGROUND` (ai-service) | `ai` (paint a pixel-art backdrop of the scene description behind the sprites, ~20 s) or `plain` (flat colour) |
 | `ANCHOR_BLEND`, `COLOUR_LOCK`, `VIDEO_SMOOTH` (ai-service) | `0` (chain clips; `1` restarts each from the opening frame), `1` (keep colours from drifting), `0` (frame blending off) |
 
 ## Backend packages
