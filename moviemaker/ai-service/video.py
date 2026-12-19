@@ -12,6 +12,8 @@ Two renderers, chosen with VIDEO_ENGINE:
            useful for testing the pipeline and for blocking out scenes before a real render.
 """
 
+import ctypes
+import gc
 import os
 import shutil
 import subprocess
@@ -69,6 +71,10 @@ VIDEO_SMOOTH = os.getenv("VIDEO_SMOOTH", "0") != "0"
 CLIP_FRAMES = int(os.getenv("CLIP_FRAMES", "81"))
 WAN_STEPS = int(os.getenv("WAN_STEPS", "50"))
 WAN_GUIDANCE = float(os.getenv("WAN_GUIDANCE", "5.0"))
+# Wan's UMT5 text encoder takes ~11 GB of system RAM but is only needed to encode a scene's two prompts, which are then
+# cached. With this on (default) it is freed once they are encoded and loaded again from disk for the next new prompt,
+# so the long denoising part of a render runs with ~11 GB less RAM. 0 = keep it loaded.
+WAN_FREE_TEXT_ENCODER = os.getenv("WAN_FREE_TEXT_ENCODER", "1") != "0"
 
 CLIP_SECONDS = (CLIP_FRAMES - 1) / VIDEO_FPS
 
@@ -294,7 +300,7 @@ class WanRenderer:
         # used to turn the prompt into embeddings once per clip. Detach it from the pipeline so model
         # offloading never tries to move it to the GPU.
         self._text_encoder = pipe.text_encoder.to("cpu").eval()
-        pipe.text_encoder = None
+        pipe.text_encoder = None  # see _encoder(), which reloads it if it was freed
         # Transformer and VAE take turns on the GPU
         pipe.enable_model_cpu_offload()
         pipe.vae.enable_tiling()
@@ -318,13 +324,30 @@ class WanRenderer:
         tok = self._pipe.tokenizer(prompt_clean(text), padding="max_length", max_length=226, truncation=True,
                                    add_special_tokens=True, return_attention_mask=True, return_tensors="pt")
         with torch.inference_mode():
-            hidden = self._text_encoder(tok.input_ids, tok.attention_mask).last_hidden_state
+            hidden = self._encoder()(tok.input_ids, tok.attention_mask).last_hidden_state
             hidden[:, int(tok.attention_mask.sum()):] = 0  # inside inference_mode: the tensor is read-only outside it
             embeds = hidden.to(torch.bfloat16)
         if len(self._embed_cache) > 16:
             self._embed_cache.clear()
         self._embed_cache[text] = embeds
         return embeds
+
+    def _encoder(self):
+        if self._text_encoder is None:
+            from transformers import UMT5EncoderModel
+
+            self._text_encoder = UMT5EncoderModel.from_pretrained(
+                WAN_MODEL, subfolder="text_encoder", torch_dtype=torch.bfloat16).to("cpu").eval()
+        return self._text_encoder
+
+    def _free_encoder(self):
+        if WAN_FREE_TEXT_ENCODER and self._text_encoder is not None:
+            self._text_encoder = None
+            gc.collect()
+            try:  # hand the freed pages back to the OS, or the process keeps them
+                ctypes.CDLL("libc.so.6").malloc_trim(0)
+            except (OSError, AttributeError):
+                pass
 
     def clip(self, start: Image.Image, prompt: str, seed: int, should_stop) -> list[Image.Image]:
         pipe = self._load()
@@ -339,6 +362,7 @@ class WanRenderer:
         gpu = pipe._execution_device
         prompt_embeds = self._embed(styled_prompt(prompt)).to(gpu)
         negative_embeds = self._embed(NEGATIVE).to(gpu)
+        self._free_encoder()  # both prompts are cached now; denoising doesn't need it
         with torch.inference_mode():
             out = pipe(
                 image=start,

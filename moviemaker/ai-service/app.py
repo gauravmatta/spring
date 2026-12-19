@@ -13,6 +13,7 @@ Spring Boot app calls. Models are loaded lazily on first use and cached.
 Run:  .venv/bin/uvicorn app:app --host 127.0.0.1 --port 8001
 """
 
+import ctypes
 import gc
 import io
 import os
@@ -77,17 +78,18 @@ _cutout_session = None
 _voice = None  # (processor, model)
 
 
-def _park_image_models():
+def _unload_image_models():
     """
-    Moves the sprite and voice models out of GPU memory so a video render has the whole card.
-    They stay in system RAM and come back on the next sprite or voice request.
+    Drops the sprite, cut-out and voice models before a video clip, so Wan has the whole GPU and as much system RAM as
+    possible. Wan keeps ~15 GB in RAM (its 10.6 GB text encoder plus the offloaded transformer and VAE). Parking these
+    models in RAM instead added ~3 GB on top, and on a 23 GB laptop with no swap the kernel then killed the service in
+    the middle of a render. They load again from the disk cache on the next sprite or voice request (~15 s).
     """
-    if _sprite_pipe is not None and _sprite_pipe.unet.device.type == "cuda":
-        _sprite_pipe.to("cpu")
-    if _voice is not None and _voice[1].device.type == "cuda":
-        _voice[1].to("cpu")
-    if DEVICE == "cuda":
-        torch.cuda.empty_cache()
+    global _sprite_pipe, _hires_pipe, _cutout_session, _voice
+    if _sprite_pipe is None and _hires_pipe is None and _cutout_session is None and _voice is None:
+        return
+    _sprite_pipe = _hires_pipe = _cutout_session = _voice = None
+    _free_memory()
 
 
 def _wake_image_models():
@@ -98,11 +100,24 @@ def _wake_image_models():
         _voice[1].to(DEVICE)
 
 
-def _free_gpu_cache():
-    """Drops unreferenced tensors and returns cached blocks to the driver."""
+def _free_memory():
+    """Drops unreferenced tensors, returns cached GPU blocks to the driver and freed heap pages to the OS."""
     gc.collect()
     if DEVICE == "cuda":
         torch.cuda.empty_cache()
+    try:  # glibc keeps freed memory for reuse; without this the process's RAM only ever grows
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):
+        pass
+
+
+def _rss_mb() -> int | None:
+    """This process's resident system RAM, in MB."""
+    try:
+        with open("/proc/self/status") as f:
+            return next(int(line.split()[1]) // 1024 for line in f if line.startswith("VmRSS"))
+    except (OSError, StopIteration):
+        return None
 
 
 def _wake_sprite_model_only():
@@ -112,7 +127,7 @@ def _wake_sprite_model_only():
     """
     if _voice is not None and _voice[1].device.type == "cuda":
         _voice[1].to("cpu")
-    _free_gpu_cache()
+    _free_memory()
     if _sprite_pipe is not None and _sprite_pipe.unet.device.type != DEVICE:
         _sprite_pipe.to(DEVICE)
 
@@ -137,10 +152,10 @@ def _draw(prompt: str, negative: str, seed: int, width: int, height: int) -> Ima
         return _draw_once(pipe, prompt, negative, seed, width, height)
     except torch.OutOfMemoryError:
         # Something else (a parked model coming back, a fragmented cache) held the room: clear up and try once more
-        _free_gpu_cache()
+        _free_memory()
         return _draw_once(pipe, prompt, negative, seed, width, height)
     finally:
-        _free_gpu_cache()
+        _free_memory()
 
 
 def _draw_once(pipe, prompt: str, negative: str, seed: int, width: int, height: int) -> Image.Image:
@@ -186,7 +201,7 @@ def _cut_out(image: Image.Image) -> Image.Image:
     return remove(image, session=_cutout_session, post_process_mask=True)
 
 
-_scenes = video.SceneQueue(_gpu_lock, release_gpu=_park_image_models, synthesize=_synthesize,
+_scenes = video.SceneQueue(_gpu_lock, release_gpu=_unload_image_models, synthesize=_synthesize,
                            paint_background=_paint_background)
 
 
@@ -273,6 +288,7 @@ def health():
         "art_style": ART_STYLE,
         "gpu_allocated_mb": round(torch.cuda.memory_allocated() / 2**20) if DEVICE == "cuda" else None,
         "gpu_reserved_mb": round(torch.cuda.memory_reserved() / 2**20) if DEVICE == "cuda" else None,
+        "ram_mb": _rss_mb(),
         "sprite_model": SPRITE_MODEL,
         "voice_model": VOICE_MODEL,
         "sprite_loaded": _sprite_pipe is not None,
