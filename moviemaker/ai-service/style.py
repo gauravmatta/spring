@@ -33,6 +33,7 @@ class ArtStyle:
     video_hint: str  # put in front of every Wan prompt
     video_negative: str  # added to Wan's negative prompt
     pixel_grid: int  # default VIDEO_PIXEL_GRID
+    smooth: bool = False  # default VIDEO_SMOOTH: blend neighbouring frames to hide Wan's 4-frame stutter
 
 
 # CLIP reads only 77 tokens, so the style words that matter most come before the user's description, which can be long.
@@ -60,27 +61,34 @@ REALISTIC = ArtStyle(
         "worst quality, low quality, jpeg artifacts, bad anatomy, bad proportions, extra limbs, mutated hands, "
         "poorly drawn face, disfigured, long neck"
     ),
+    # The scene text names the characters and what they do ("X is sitting by the window"), and the model paints that
+    # person into the backdrop, which Wan then animates as an extra actor. So the emptiness comes first, where CLIP
+    # weighs it most, and the scene text last, where a long one is cut off first (CLIP reads 77 tokens). The negative
+    # prompt does most of the work: CLIP handles "no people" in the positive prompt poorly.
     background_prompt=(
-        "RAW photo, {prompt}, empty location with nobody in it, wide establishing shot, cinematic film still, "
-        "photorealistic, natural light, sharp focus, highly detailed, 8k uhd"
+        "RAW photo, empty location, no people, nobody in the scene, unoccupied, wide establishing shot, "
+        "photorealistic, natural light, {prompt}"
     ),
     background_negative=(
-        "people, person, man, woman, child, crowd, face, body, character, animal, cartoon, anime, drawing, painting, "
-        "cgi, 3d render, pixel art, text, watermark, blurry, worst quality, low quality, jpeg artifacts"
+        "people, person, man, woman, lady, old woman, child, crowd, face, body, sitting, seated, figure, silhouette, "
+        "character, animal, cartoon, anime, drawing, painting, cgi, 3d render, pixel art, text, watermark, blurry, "
+        "worst quality, low quality, jpeg artifacts"
     ),
-    # Wan's 4x time compression turns fast moves into jumps and smeared hands, so ask for slow, calm motion and a
-    # locked-off camera (it otherwise walks the actor up to the lens, which reads as a jerky zoom).
+    # Wan's 4x time compression turns fast moves into jumps and smeared hands, so ask for natural-paced acting, not
+    # fast gestures, and keep a locked-off camera (it otherwise walks the actor up to the lens, which reads as a zoom).
     video_hint=(
         "Cinematic live-action film scene, photorealistic, natural lighting, realistic skin, hair and fabric, "
-        "sharp focus, shot on a 35mm camera on a tripod, static locked-off wide shot. Slow, calm, natural movement; "
+        "sharp focus, shot on a 35mm camera on a tripod, static locked-off wide shot. The actors perform their "
+        "actions clearly, with expressive body language and facial expressions, at a natural human pace; "
         "people stay at the same distance from the camera."
     ),
     video_negative=(
         "cartoon, anime, drawing, painting, pixel art, cgi, plastic skin, cutout, sticker, flat lighting, "
-        "fast motion, sudden movement, rapid gestures, flailing arms, motion blur, handheld camera, dolly in, "
-        "walking towards the camera, close-up"
+        "frozen pose, motionless, mannequin, statue, "
+        "flailing arms, motion blur, handheld camera, dolly in, walking towards the camera, close-up"
     ),
     pixel_grid=0,
+    smooth=True,  # smears hard pixel edges, but on photoreal footage it only softens the stutter
 )
 
 PIXEL = ArtStyle(

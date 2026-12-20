@@ -293,9 +293,10 @@ public class SceneServiceImpl implements SceneService {
             who.append(c.getName()).append(" (").append(c.getDescription()).append(")");
         }
         return scene.getDescription() + ". Characters: " + who + ". "
-                + "Fixed camera, no zoom. Each character keeps exactly the same shape, size and colours throughout "
-                + "and moves with small, simple, smooth gestures. No other people or objects appear. "
-                + "Background details move gently.";
+                + "Fixed camera, no zoom. Each character keeps exactly the same shape, size and colours throughout. "
+                + "The characters act out the scene: they clearly perform the actions described, with visible body "
+                + "language, hand movements, head turns and facial expressions, at a natural human pace. "
+                + "Only the named characters appear. Background details move gently.";
     }
 
     private static ConflictException duplicateIndex(int index) {
