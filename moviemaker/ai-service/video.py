@@ -63,6 +63,15 @@ ANCHOR_BLEND = float(os.getenv("ANCHOR_BLEND", "0"))
 COLOUR_LOCK = float(os.getenv("COLOUR_LOCK", "1"))
 # Temporal denoise strength for the saved video: calms the frame-to-frame shimmer. 0 = off.
 VIDEO_DENOISE = float(os.getenv("VIDEO_DENOISE", "4"))
+# Steadies the saved video. Wan adds small camera shakes and drifting zooms even when the prompt says "fixed camera";
+# this tracks the whole picture's motion (ffmpeg vidstab, two passes over the joined scene) and cancels the jitter while
+# keeping slow, deliberate moves. It zooms in a few percent to hide the moving edges. Value = smoothing window in
+# frames (30 = 1.25 s at 24 fps); 0 = off. On a 13 s test scene it cut whole-picture jumps of 8+ px from 27 to 11.
+VIDEO_STABILISE = int(os.getenv("VIDEO_STABILISE", "30"))
+# Evens out brightness from frame to frame. Each chained clip starts from a colour-corrected frame (COLOUR_LOCK), so the
+# picture brightened or darkened in one step at every clip join; Wan also pulses brightness inside clips. This averages
+# brightness over this many frames. 0 = off. On the test scene it removed all 8 visible brightness jumps.
+VIDEO_DEFLICKER = int(os.getenv("VIDEO_DEFLICKER", "7"))
 # Blends each frame with its neighbours (weights 1-2-1) in the saved video. Evens out Wan's 4-frame stutter, but leaves
 # a faint copy of every moving edge in the frames either side, which smears pixel art. Off by default. 1 = on.
 VIDEO_SMOOTH = os.getenv("VIDEO_SMOOTH", "0") != "0"
@@ -527,7 +536,8 @@ class SceneQueue:
         if seconds > video_seconds:
             # One decimal place: whole seconds can print "13 s" for both sides (13.6 vs 13.3) and read as a bug
             raise RuntimeError(
-                f"The dialogue takes {seconds:.1f} s to speak but the scene video is only {video_seconds:.1f} s. "
+                f"The dialogue takes {seconds:.1f} s to speak but the scene is saved as {job.duration_seconds} s, "
+                f"which renders {video_seconds:.1f} s of video. "
                 f"Shorten the lines or make the scene {_length_that_fits(seconds)}.")
         path = os.path.join(workdir, "dialogue.wav")
         _write_wav(audio, rate, path)
@@ -630,13 +640,18 @@ def _write_wav(samples: np.ndarray, rate: int, path: str):
         w.writeframes(pcm.tobytes())
 
 
-def _output_filter(w: int, h: int) -> list[str]:
+def _output_filter(w: int, h: int, transforms: str | None = None) -> list[str]:
     """
-    Frame smoothing, temporal denoise, then either a pixel-grid snap (VIDEO_PIXEL_GRID) or a Lanczos upscale with a
-    light sharpen. Run once over the joined scene, so clip joins are smoothed too. Applied only to the saved video,
-    never fed back to Wan.
+    Stabilising (with the motion found by _detect_shake), deflicker, frame smoothing, temporal denoise, then either a
+    pixel-grid snap (VIDEO_PIXEL_GRID) or a Lanczos upscale with a light sharpen. Run once over the joined scene, so
+    clip joins are smoothed too. Applied only to the saved video, never fed back to Wan.
     """
     chain = []
+    if transforms:
+        # optzoom=1 zooms just enough that the shifted picture never shows empty borders
+        chain.append(f"vidstabtransform=input={transforms}:smoothing={VIDEO_STABILISE}:optzoom=1:interpol=bicubic")
+    if VIDEO_DEFLICKER > 1:
+        chain.append(f"deflicker=size={VIDEO_DEFLICKER}:mode=pm")
     if VIDEO_SMOOTH:
         chain.append("tmix=frames=3:weights=1 2 1")
     if VIDEO_DENOISE > 0:
@@ -675,18 +690,39 @@ def _write_mp4(frames: list[Image.Image], path: str):
         raise RuntimeError("ffmpeg failed to encode a clip")
 
 
+def _detect_shake(listing: str, workdir: str) -> str | None:
+    """
+    First vidstab pass: measures the camera motion of the joined scene and writes it to a file for the second pass.
+    Returns the file's path, or None if stabilising is off or this ffmpeg build can't do it (the video is then saved
+    unsteadied rather than failing a render that took hours).
+    """
+    if VIDEO_STABILISE <= 0:
+        return None
+    # The path goes inside a filter argument, where ':' and quotes are special, so keep it free of the story's name
+    transforms = os.path.join(workdir, "shake.trf")
+    cmd = [FFMPEG, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listing,
+           "-vf", f"vidstabdetect=shakiness=6:accuracy=15:result={transforms}", "-f", "null", "-"]
+    try:
+        subprocess.run(cmd, check=True)
+    except subprocess.CalledProcessError:
+        return None
+    return transforms if os.path.isfile(transforms) else None
+
+
 def _concat(parts: list[str], out_path: str, audio_path: str | None = None):
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    listing = out_path + ".parts.txt"
+    workdir = os.path.dirname(parts[0])
+    listing = os.path.join(workdir, "parts.txt")
     tmp = out_path + ".part.mp4"
     with open(listing, "w") as f:
         for p in parts:
             f.write(f"file '{p}'\n")
+    transforms = _detect_shake(listing, workdir)
     cmd = [FFMPEG, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listing]
     if audio_path:
         cmd += ["-i", audio_path, "-map", "0:v", "-map", "1:a"]
     # Filter the whole scene in one pass so the smoothing reaches across clip joins
-    cmd += [*_output_filter(VIDEO_WIDTH, VIDEO_HEIGHT),
+    cmd += [*_output_filter(VIDEO_WIDTH, VIDEO_HEIGHT, transforms),
             "-c:v", "libx264", "-preset", "slower", "-profile:v", "high", "-pix_fmt", "yuv420p", "-crf", "14",
             # aq-mode 3 keeps bits in flat and dark areas, where banding and blocking show most
             "-x264-params", f"aq-mode=3:aq-strength=0.9:deblock=-1,-1:ref=5:bframes=5:{_X264_COLOUR}", *_COLOUR_TAGS]

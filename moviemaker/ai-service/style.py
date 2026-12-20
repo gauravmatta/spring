@@ -68,11 +68,18 @@ REALISTIC = ArtStyle(
         "people, person, man, woman, child, crowd, face, body, character, animal, cartoon, anime, drawing, painting, "
         "cgi, 3d render, pixel art, text, watermark, blurry, worst quality, low quality, jpeg artifacts"
     ),
+    # Wan's 4x time compression turns fast moves into jumps and smeared hands, so ask for slow, calm motion and a
+    # locked-off camera (it otherwise walks the actor up to the lens, which reads as a jerky zoom).
     video_hint=(
         "Cinematic live-action film scene, photorealistic, natural lighting, realistic skin, hair and fabric, "
-        "sharp focus, shot on a 35mm camera."
+        "sharp focus, shot on a 35mm camera on a tripod, static locked-off wide shot. Slow, calm, natural movement; "
+        "people stay at the same distance from the camera."
     ),
-    video_negative="cartoon, anime, drawing, painting, pixel art, cgi, plastic skin, cutout, sticker, flat lighting",
+    video_negative=(
+        "cartoon, anime, drawing, painting, pixel art, cgi, plastic skin, cutout, sticker, flat lighting, "
+        "fast motion, sudden movement, rapid gestures, flailing arms, motion blur, handheld camera, dolly in, "
+        "walking towards the camera, close-up"
+    ),
     pixel_grid=0,
 )
 

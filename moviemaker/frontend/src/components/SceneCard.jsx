@@ -112,8 +112,14 @@ export default function SceneCard({ scene: s, characters, onChange, onDeleted, o
             Cancel render
           </button>
         ) : (
-          <button onClick={() => act(() => api.renderScene(s.id))} disabled={working}>
-            {s.status === "DONE" ? "🎬 Render again" : "🎬 Render scene"}
+          // Render uses the saved scene, so while the edit form is open it would ignore unsaved changes (a new
+          // length or new lines) and could fail with "the dialogue doesn't fit" for a length you already changed
+          <button
+            onClick={() => act(() => api.renderScene(s.id))}
+            disabled={working || editing}
+            title={editing ? "Save or cancel your edit first" : undefined}
+          >
+            {editing ? "Save the edit to render" : s.status === "DONE" ? "🎬 Render again" : "🎬 Render scene"}
           </button>
         )}
         <button className="link" onClick={onEdit} disabled={active}>
