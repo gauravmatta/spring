@@ -33,7 +33,7 @@ class ArtStyle:
     video_hint: str  # put in front of every Wan prompt
     video_negative: str  # added to Wan's negative prompt
     pixel_grid: int  # default VIDEO_PIXEL_GRID
-    smooth: bool = False  # default VIDEO_SMOOTH: blend neighbouring frames to hide Wan's 4-frame stutter
+    smooth: int = 0  # default VIDEO_SMOOTH: frames blended to hide Wan's stutter and background boil; 0 = off
 
 
 # CLIP reads only 77 tokens, so the style words that matter most come before the user's description, which can be long.
@@ -88,7 +88,7 @@ REALISTIC = ArtStyle(
         "flailing arms, motion blur, handheld camera, dolly in, walking towards the camera, close-up"
     ),
     pixel_grid=0,
-    smooth=True,  # smears hard pixel edges, but on photoreal footage it only softens the stutter
+    smooth=5,  # smears hard pixel edges, but on photoreal footage it only softens the stutter
 )
 
 PIXEL = ArtStyle(

@@ -72,11 +72,12 @@ VIDEO_STABILISE = int(os.getenv("VIDEO_STABILISE", "30"))
 # picture brightened or darkened in one step at every clip join; Wan also pulses brightness inside clips. This averages
 # brightness over this many frames. 0 = off. On the test scene it removed all 8 visible brightness jumps.
 VIDEO_DEFLICKER = int(os.getenv("VIDEO_DEFLICKER", "7"))
-# Blends each frame with its neighbours (weights 1-2-1) in the saved video. Evens out Wan's 4-frame stutter, but leaves
-# a faint copy of every moving edge in the frames either side, which smears pixel art. Default: on for realistic
-# (ArtStyle.smooth), off for pixel. 1 = on, 0 = off. On a 20 s test scene it cut the stutter (spread between the 4
-# frames of Wan's cycle) from 17.7% to 6.5%.
-VIDEO_SMOOTH = os.getenv("VIDEO_SMOOTH", "1" if STYLE.smooth else "0") != "0"
+# Blends each frame with its neighbours in the saved video (triangle weights: 3 frames = 1-2-1, 5 = 1-2-3-2-1). Evens
+# out Wan's 4-frame stutter and its frame-to-frame "boiling" of snow and background detail, but leaves a faint copy of
+# every moving edge in the frames either side, which smears pixel art. Value = number of frames blended: 0 = off, 3, 5
+# or 7. Default per ART_STYLE: 5 for realistic, 0 for pixel. On a 20 s test scene, 3 cut the stutter (spread between
+# the 4 frames of Wan's cycle) from 17.7% to 6.5%; on the background alone, 5 cut the boil by a third and 7 by almost half.
+VIDEO_SMOOTH = int(os.getenv("VIDEO_SMOOTH", str(STYLE.smooth)))
 # Frames per clip must be 4k+1 for Wan's VAE. 81 frames = 3.33 s at 24 fps. Shorter clips mean the chain restarts from
 # the (anchor-blended) last frame sooner, before Wan's drift in a long clip breaks the characters apart.
 CLIP_FRAMES = int(os.getenv("CLIP_FRAMES", "81"))
@@ -654,8 +655,11 @@ def _output_filter(w: int, h: int, transforms: str | None = None) -> list[str]:
         chain.append(f"vidstabtransform=input={transforms}:smoothing={VIDEO_STABILISE}:optzoom=1:interpol=bicubic")
     if VIDEO_DEFLICKER > 1:
         chain.append(f"deflicker=size={VIDEO_DEFLICKER}:mode=pm")
-    if VIDEO_SMOOTH:
-        chain.append("tmix=frames=3:weights=1 2 1")
+    if VIDEO_SMOOTH > 1:
+        n = VIDEO_SMOOTH if VIDEO_SMOOTH % 2 else VIDEO_SMOOTH + 1  # odd, so the blend is centred on the frame
+        half = n // 2
+        weights = " ".join(str(half + 1 - abs(i - half)) for i in range(n))  # 1 2 3 2 1
+        chain.append(f"tmix=frames={n}:weights={weights}")
     if VIDEO_DENOISE > 0:
         chain.append(f"hqdn3d=0:0:{VIDEO_DENOISE}:{VIDEO_DENOISE}")  # temporal only, so pixel edges stay crisp
     if VIDEO_PIXEL_GRID > 1:
