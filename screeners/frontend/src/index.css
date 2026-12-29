@@ -279,3 +279,36 @@ tr.atm {
 .rules li {
   margin-bottom: 4px;
 }
+
+.line-chart {
+  width: 100%;
+  height: auto;
+  display: block;
+  margin-top: 8px;
+}
+
+.chart-grid {
+  stroke: #d9dee4;
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+.chart-axis {
+  font-size: 11px;
+  fill: #6b7785;
+}
+
+.chart-select {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.chart-select select {
+  flex: 1 1 160px;
+  min-width: 0;
+  padding: 4px 8px;
+  font-size: 0.95rem;
+}

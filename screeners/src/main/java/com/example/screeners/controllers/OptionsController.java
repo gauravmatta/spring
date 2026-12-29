@@ -8,6 +8,8 @@ import static com.example.screeners.constants.AppConstants.STRIKES_EACH_SIDE;
 import static com.example.screeners.constants.AppConstants.TIMEFRAMES;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -16,11 +18,13 @@ import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import com.example.screeners.constants.APIConstants;
 import com.example.screeners.dtos.AscendingContinuousPatternResult;
 import com.example.screeners.dtos.BuyableNowResult;
 import com.example.screeners.dtos.OptionChain;
+import com.example.screeners.dtos.OptionLeg;
 import com.example.screeners.dtos.OptionSide;
 import com.example.screeners.dtos.OptionStrike;
 import com.example.screeners.util.BullishPatternFilter;
@@ -49,6 +53,17 @@ public class OptionsController {
 
 	public record IndexOptions(String index, String symbol, double spot, double change,
 			double changePercent, double dayHigh, double dayLow, int atmStrike, List<Strike> strikes) {
+	}
+
+	/** Intraday candle closes of an index, oldest first; the last value is the still-forming candle. */
+	public record IndexChart(String index, String symbol, String contract, int timeframe, List<Double> closes) {
+	}
+
+	/** One option contract that can be charted; {@code identifier} is what the chart endpoint's {@code contract} takes. */
+	public record Contract(String identifier, int strike, String side, String label, double lastPrice, boolean atm) {
+	}
+
+	public record IndexContracts(String index, String expiry, List<Contract> contracts) {
 	}
 
 	private final IndexQuoteService quotes;
@@ -89,6 +104,98 @@ public class OptionsController {
 
 		return new IndexOptions(key, q.symbol(), q.price(), q.change(), q.changePercent(),
 				q.dayHigh(), q.dayLow(), atm, strikes);
+	}
+
+	/**
+	 * Intraday chart data for an index, or for one of its option contracts when {@code contract} is given.
+	 *
+	 * @param timeframe candle size in minutes: 1, 5, 15 or 30
+	 * @param contract  identifier from {@code /{index}/contracts}; omitted charts the index itself
+	 */
+	@GetMapping(APIConstants.OPTIONS_INDEX_CHART)
+	public IndexChart indexChart(@PathVariable String index, @RequestParam(defaultValue = "5") int timeframe,
+			@RequestParam(required = false) String contract) {
+		IndexQuoteService.Index meta = findIndex(index);
+		if (!TIMEFRAMES.contains(timeframe)) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+					"timeframe must be one of " + new TreeSet<>(TIMEFRAMES) + " minutes");
+		}
+		String key = index.toLowerCase();
+		if (contract == null || contract.isBlank()) {
+			try {
+				return new IndexChart(key, meta.yahooSymbol(), null, timeframe,
+						quotes.getIntradayCloses(meta.yahooSymbol(), timeframe));
+			}
+			catch (IOException | RuntimeException e) {
+				throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+						"Could not fetch " + meta.yahooSymbol() + " chart from Yahoo Finance: " + e.getMessage(), e);
+			}
+		}
+		try {
+			// Only identifiers NSE lists for this index are passed on, never arbitrary client input.
+			boolean listed = meta.nseSymbol() != null
+					&& quotes.getIndexOptionChain(meta.nseSymbol(), null).strikes().stream()
+							.flatMap(s -> Stream.of(s.call(), s.put()))
+							.anyMatch(l -> l != null && contract.equals(l.identifier()));
+			if (!listed) {
+				throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown contract for " + key + ": " + contract);
+			}
+			return new IndexChart(key, meta.yahooSymbol(), contract, timeframe,
+					quotes.getOptionIntradayCloses(contract, timeframe));
+		}
+		catch (IOException | RuntimeException e) {
+			if (e instanceof ResponseStatusException rse) {
+				throw rse;
+			}
+			throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+					"Could not fetch the contract chart from NSE: " + e.getMessage(), e);
+		}
+	}
+
+	/**
+	 * Near-the-money calls and puts of an index for its nearest expiry, to pick from for a premium chart.
+	 * Empty for Sensex, which has no NSE option chain.
+	 */
+	@GetMapping(APIConstants.OPTIONS_INDEX_CONTRACTS)
+	public IndexContracts contracts(@PathVariable String index) {
+		IndexQuoteService.Index meta = findIndex(index);
+		String key = index.toLowerCase();
+		if (meta.nseSymbol() == null) {
+			return new IndexContracts(key, null, List.of());
+		}
+		try {
+			OptionChain chain = quotes.getIndexOptionChain(meta.nseSymbol(), null);
+			int step = meta.strikeStep();
+			int atm = (int) (Math.round(chain.underlyingValue() / step) * step);
+			List<Contract> contracts = new ArrayList<>();
+			for (OptionStrike s : chain.strikes()) {
+				if (Math.abs(s.strike() - atm) > (long) STRIKES_EACH_SIDE * step) {
+					continue;
+				}
+				addContract(contracts, s.strike(), "CE", s.call(), s.strike() == atm);
+				addContract(contracts, s.strike(), "PE", s.put(), s.strike() == atm);
+			}
+			contracts.sort(Comparator.comparingInt(Contract::strike).thenComparing(Contract::side));
+			return new IndexContracts(key, chain.expiry(), contracts);
+		}
+		catch (IOException | RuntimeException e) {
+			throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+					"Could not fetch " + meta.nseSymbol() + " option contracts from NSE: " + e.getMessage(), e);
+		}
+	}
+
+	private static void addContract(List<Contract> out, int strike, String side, OptionLeg leg, boolean atm) {
+		if (leg != null && leg.identifier() != null && !leg.identifier().isBlank()) {
+			out.add(new Contract(leg.identifier(), strike, side, strike + " " + side, leg.lastPrice(), atm));
+		}
+	}
+
+	private static IndexQuoteService.Index findIndex(String index) {
+		IndexQuoteService.Index meta = IndexQuoteService.INDICES.get(index.toLowerCase());
+		if (meta == null) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown index: " + index);
+		}
+		return meta;
 	}
 
 	/** NSE listings by strike for the index's nearest expiry; empty if NSE has none or is unreachable. */

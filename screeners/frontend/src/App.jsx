@@ -3,10 +3,12 @@ import Navbar from './components/Navbar.jsx'
 import BuyableNow from './pages/BuyableNow.jsx'
 import Market from './pages/Market.jsx'
 import NiftyStrikes from './pages/NiftyStrikes.jsx'
+import TopCharts from './pages/TopCharts.jsx'
 import Tutorial from './pages/Tutorial.jsx'
 
 const PAGES = {
   Tutorial,
+  TopCharts,
   Market,
   NiftyStrikes,
   BuyableNow,
@@ -15,7 +17,7 @@ const PAGES = {
 const TABS = Object.keys(PAGES)
 
 /** Tab labels where the component name isn't readable as is. */
-const LABELS = { BuyableNow: 'Buyable Now' }
+const LABELS = { BuyableNow: 'Buyable Now', TopCharts: 'Top Charts' }
 
 export default function App() {
   const [tab, setTab] = useState('Market')

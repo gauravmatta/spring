@@ -21,6 +21,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -29,6 +30,8 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * Scenes are rendered by the AI service as background jobs. This service hands a job over, then a
@@ -138,7 +141,8 @@ public class SceneServiceImpl implements SceneService {
         // The AI call happens outside a transaction; only recording the job id is transactional
         AiClient.RenderJob job = ai.submitScene(prompt(scene), scene.getDurationSeconds(), spritePaths,
                 storage.resolve(relative).toString(), ThreadLocalRandom.current().nextLong(0, Integer.MAX_VALUE),
-                spoken, scene.getDescription());
+                spoken, backgroundPrompt(scene.getDescription(),
+                        scene.getCharacters().stream().map(StoryCharacter::getName).toList()));
         jobs.put(sceneId, job.id());
         return tx.execute(status -> {
             Scene fresh = get(sceneId);
@@ -297,6 +301,26 @@ public class SceneServiceImpl implements SceneService {
                 + "The characters act out the scene: they clearly perform the actions described, with visible body "
                 + "language, hand movements, head turns and facial expressions, at a natural human pace. "
                 + "Only the named characters appear. Background details move gently.";
+    }
+
+    private static final Pattern PRONOUNS =
+            Pattern.compile("\\b(he|she|they|him|them|his|her|hers|their|theirs|himself|herself|themselves)\\b",
+                    Pattern.CASE_INSENSITIVE);
+
+    /**
+     * The setting only, for the AI service to paint behind the sprites. Sentences about the characters ("Mother Queen is
+     * sitting by the window", "She is sewing") are dropped: the sprite model paints such a person into the backdrop,
+     * and the video model then animates her as an extra actor next to the real sprite. A sentence counts as being about
+     * a character if it names one of the cast or uses a pronoun. If nothing is left, the whole description is used.
+     */
+    static String backgroundPrompt(String description, List<String> characterNames) {
+        List<Pattern> names = characterNames.stream()
+                .map(n -> Pattern.compile("\\b" + Pattern.quote(n) + "\\b", Pattern.CASE_INSENSITIVE))
+                .toList();
+        String setting = Arrays.stream(description.strip().split("(?<=[.!?])\\s+"))
+                .filter(s -> !PRONOUNS.matcher(s).find() && names.stream().noneMatch(n -> n.matcher(s).find()))
+                .collect(Collectors.joining(" "));
+        return setting.isBlank() ? description : setting;
     }
 
     private static ConflictException duplicateIndex(int index) {

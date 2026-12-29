@@ -10,6 +10,8 @@ public final class APIConstants {
 
 	public static final String OPTIONS_BASE = "/api/options";
 	public static final String OPTIONS_BY_INDEX = "/{index}";
+	public static final String OPTIONS_INDEX_CHART = "/{index}/chart";
+	public static final String OPTIONS_INDEX_CONTRACTS = "/{index}/contracts";
 	public static final String OPTIONS_NIFTY_BEST = "/nifty/best";
 	public static final String OPTIONS_NIFTY_ASCENDING_CONTINUOUS = "/nifty/strikes/{strike}/ascending-continuous";
 	public static final String OPTIONS_NIFTY_CHAIN = "/nifty/chain";
