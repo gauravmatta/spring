@@ -16,7 +16,13 @@ const fmt = (n) =>
   Number(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 /** Dependency-free SVG chart of a series of closes, coloured by whether it ended above where it started. */
-export default function LineChart({ values, candles, type = 'line' }) {
+/** Only the latest signals get a BUY/SELL label; a month of candles would otherwise be a wall of labels. */
+export const MAX_SIGNAL_LABELS = 8
+
+/** Trend-line colours by state: green bullish, blue recovery, red bearish. */
+export const TREND_COLORS = { bull: '#1a8f4c', recovery: '#1f6fd6', bear: '#d23f3f' }
+
+export default function LineChart({ values, candles, type = 'line', zone = null, entries = null, indicator = null }) {
   if (!values || values.length < 2) return <p className="muted">Not enough candles to draw a chart.</p>
 
   const ohlc = type === 'candlestick' && candles?.length === values.length ? candles : null
@@ -86,6 +92,122 @@ export default function LineChart({ values, candles, type = 'line' }) {
       )
   }
 
+  // Buying zone: shade the band while the moving average is rising, draw the average, tick candles inside the zone.
+  const yc = (v) => Math.min(baseline, Math.max(PAD.top, y(v)))
+  const bandRuns = []
+  let run = []
+  zone?.forEach((z, i) => {
+    if (z?.trending) run.push(i)
+    else if (run.length) {
+      bandRuns.push(run)
+      run = []
+    }
+  })
+  if (run.length) bandRuns.push(run)
+  const maPts = zone ? zone.map((z, i) => (z ? [x(i), yc(z.ma)] : null)).filter(Boolean) : []
+  const overlay = zone && (
+    <>
+      {bandRuns.map((r) => {
+        const top = r.map((i) => `${x(i).toFixed(1)},${yc(zone[i].upper).toFixed(1)}`)
+        const bottom = r.map((i) => `${x(i).toFixed(1)},${yc(zone[i].lower).toFixed(1)}`).reverse()
+        const pad = r.length === 1 ? 2 : 0 // a one-candle run would otherwise have no width
+        return (
+          <polygon
+            key={r[0]}
+            points={[...top, ...bottom].join(' ')}
+            fill="#2f7de1"
+            opacity="0.22"
+            stroke={pad ? '#2f7de1' : 'none'}
+          />
+        )
+      })}
+      {maPts.length > 1 && (
+        <polyline points={join(maPts)} fill="none" stroke="#2f7de1" strokeWidth="1.5" strokeDasharray="5 3" />
+      )}
+      {zone.map((z, i) =>
+        z?.inZone ? (
+          <rect
+            key={i}
+            x={x(i) - Math.max(1, innerW / n / 2)}
+            y={PAD.top}
+            width={Math.max(2, innerW / n)}
+            height={innerH}
+            fill="#2f7de1"
+            opacity="0.16"
+          />
+        ) : null,
+      )}
+      {zone.map((z, i) =>
+        z?.inZone ? <circle key={`d${i}`} cx={x(i)} cy={baseline - 3} r="2.5" fill="#2f7de1" /> : null,
+      )}
+    </>
+  )
+
+  // Entry points: one rectangle per run of entry candles, spanning those candles and their price range.
+  const half = Math.max(2, innerW / n / 2)
+  const entryBoxes = (entries ?? []).map(([a, b]) => {
+    let lo = Infinity
+    let hi = -Infinity
+    for (let i = a; i <= b; i++) {
+      lo = Math.min(lo, ohlc ? ohlc[i].low : values[i], zone?.[i]?.lower ?? Infinity)
+      hi = Math.max(hi, ohlc ? ohlc[i].high : values[i], zone?.[i]?.upper ?? -Infinity)
+    }
+    const top = yc(hi) - 3
+    const bottom = yc(lo) + 3
+    return { a, b, x: x(a) - half, y: top, w: x(b) - x(a) + half * 2, h: Math.max(6, bottom - top) }
+  })
+  const entryLayer = entryBoxes.map((r, k) => (
+    <g key={`e${r.a}`}>
+      <rect x={r.x} y={r.y} width={r.w} height={r.h} rx="2" fill="#f5a623" fillOpacity="0.18" stroke="#d98a00" strokeWidth="1.5" />
+      {k === entryBoxes.length - 1 && (
+        <text x={r.x} y={Math.max(PAD.top + 9, r.y - 3)} className="chart-entry-label">
+          Entry
+        </text>
+      )}
+    </g>
+  ))
+
+  // Trend indicator: the EMA drawn in segments coloured by confirmed trend state, plus one label per signal.
+  const trendLayer = indicator && (
+    <>
+      {(() => {
+        const segs = []
+        for (let i = 1; i < n; i++) {
+          const a = indicator.ema[i - 1]
+          const b = indicator.ema[i]
+          const st = indicator.state[i]
+          if (a == null || b == null || st == null) continue
+          const last = segs[segs.length - 1]
+          if (last && last.state === st && last.end === i - 1) {
+            last.pts.push([x(i), yc(b)])
+            last.end = i
+          } else segs.push({ state: st, end: i, pts: [[x(i - 1), yc(a)], [x(i), yc(b)]] })
+        }
+        return segs.map((sg, k) => (
+          <polyline key={k} points={join(sg.pts)} fill="none" stroke={TREND_COLORS[sg.state]} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+        ))
+      })()}
+      {indicator.signals.slice(-MAX_SIGNAL_LABELS).map((sg) => {
+        const buy = sg.type === 'buy'
+        const px = x(sg.index)
+        const py = yc(values[sg.index])
+        const col = buy ? TREND_COLORS.bull : TREND_COLORS.bear
+        const ty = buy ? Math.min(baseline - 12, py + 16) : Math.max(PAD.top + 12, py - 16)
+        return (
+          <g key={`s${sg.index}`}>
+            <polygon
+              points={buy ? `${px},${ty - 9} ${px - 5},${ty} ${px + 5},${ty}` : `${px},${ty + 9} ${px - 5},${ty} ${px + 5},${ty}`}
+              fill={col}
+            />
+            <text x={px} y={buy ? ty + 11 : ty - 3} textAnchor="middle" className="chart-signal-label" fill={col}>
+              {buy ? 'BUY' : 'SELL'}
+            </text>
+          </g>
+        )
+      })}
+    </>
+  )
+
   // Line keeps its light fill; Line and Area end with a marker on the latest close.
   const showEnd = type === 'line' || type === 'area' || type === 'step'
 
@@ -102,7 +224,10 @@ export default function LineChart({ values, candles, type = 'line' }) {
           </g>
         )
       })}
+      {overlay}
       {marks}
+      {entryLayer}
+      {trendLayer}
       {showEnd && <circle cx={pts[n - 1][0]} cy={pts[n - 1][1]} r="3.5" fill={color} />}
     </svg>
   )

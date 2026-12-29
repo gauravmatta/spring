@@ -80,7 +80,7 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 	}
 
 	@JsonIgnoreProperties(ignoreUnknown = true)
-	record Result(Meta meta, Indicators indicators) {
+	record Result(Meta meta, List<Long> timestamp, Indicators indicators) {
 	}
 
 	@JsonIgnoreProperties(ignoreUnknown = true)
@@ -259,13 +259,20 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 			throw new IOException("Incomplete intraday candles returned by Yahoo for " + yahooSymbol);
 		}
 
+		List<Long> times = body.chart().result().get(0).timestamp();
+		if (times == null) {
+			throw new IOException("No candle times returned by Yahoo for " + yahooSymbol);
+		}
+
 		// Yahoo uses null for candles without a trade; drop any candle missing a value.
-		int n = Math.min(Math.min(q.open().size(), q.high().size()), Math.min(q.low().size(), q.close().size()));
+		int n = Math.min(Math.min(q.open().size(), q.high().size()),
+				Math.min(Math.min(q.low().size(), q.close().size()), times.size()));
 		List<Candle> candles = new ArrayList<>(n);
 		for (int i = 0; i < n; i++) {
+			Long t = times.get(i);
 			Double o = q.open().get(i), h = q.high().get(i), l = q.low().get(i), c = q.close().get(i);
-			if (o != null && h != null && l != null && c != null) {
-				candles.add(new Candle(o, h, l, c));
+			if (t != null && o != null && h != null && l != null && c != null) {
+				candles.add(new Candle(t, o, h, l, c));
 			}
 		}
 		List<Candle> result = List.copyOf(candles);
@@ -285,9 +292,16 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 		return ticksToCandles(getOptionTicks(identifier.trim()), timeframeMinutes);
 	}
 
+	/** NSE's session opens at 09:15 IST; candle buckets are counted from then, as Yahoo's are. */
+	private static final long SESSION_OPEN_MILLIS = (9 * 60 + 15) * 60_000L;
+
+	/** IST is 5h30m ahead of UTC. */
+	private static final long IST_OFFSET_MILLIS = (5 * 60 + 30) * 60_000L;
+
 	/**
 	 * Groups [epoch millis, price] ticks, oldest first, into candles of {@code timeframeMinutes}. NSE timestamps are
-	 * IST wall-clock time written as if UTC, so buckets line up with the 09:15 open (see getOptionIntradayCloses).
+	 * IST wall-clock time written as if UTC. Buckets start at the 09:15 open (so 30-minute candles run 09:15, 09:45,
+	 * ... like Yahoo's), and each candle's {@code time} is its true UTC start, matching Yahoo's candle times.
 	 */
 	static List<Candle> ticksToCandles(List<List<Double>> ticks, int timeframeMinutes) {
 		long bucketMillis = timeframeMinutes * 60_000L;
@@ -298,11 +312,11 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 			if (tick == null || tick.size() < 2 || tick.get(0) == null || tick.get(1) == null) {
 				continue;
 			}
-			long bucket = Math.floorDiv(tick.get(0).longValue(), bucketMillis);
+			long bucket = Math.floorDiv(tick.get(0).longValue() - SESSION_OPEN_MILLIS, bucketMillis);
 			double price = tick.get(1);
 			if (bucket != currentBucket) {
 				if (currentBucket != Long.MIN_VALUE) {
-					candles.add(new Candle(open, high, low, close));
+					candles.add(new Candle(bucketStartSeconds(currentBucket, bucketMillis), open, high, low, close));
 				}
 				currentBucket = bucket;
 				open = high = low = close = price;
@@ -314,9 +328,13 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 			}
 		}
 		if (currentBucket != Long.MIN_VALUE) {
-			candles.add(new Candle(open, high, low, close));
+			candles.add(new Candle(bucketStartSeconds(currentBucket, bucketMillis), open, high, low, close));
 		}
 		return List.copyOf(candles);
+	}
+
+	private static long bucketStartSeconds(long bucket, long bucketMillis) {
+		return (bucket * bucketMillis + SESSION_OPEN_MILLIS - IST_OFFSET_MILLIS) / 1000;
 	}
 
 	@Override
