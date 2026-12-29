@@ -163,6 +163,12 @@ export default function TopCharts() {
               · {selected ? 'Premium' : 'Index'} · {timeframe}-minute candles · High {fmt(Math.max(...closes))} · Low{' '}
               {fmt(Math.min(...closes))}
             </p>
+            {chartType === 'candlestick' && !data.candles?.length && (
+              <p className="banner warning">
+                The server sent no open/high/low data, so this is drawn as a line. Restart the backend to load the
+                candlestick support.
+              </p>
+            )}
             <LineChart values={closes} candles={data.candles} type={chartType} />
           </>
         )}
