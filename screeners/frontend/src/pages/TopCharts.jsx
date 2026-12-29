@@ -1,9 +1,18 @@
-import { useEffect, useState } from 'react'
-import LineChart, { CHART_TYPES, MAX_SIGNAL_LABELS, TREND_COLORS } from '../components/LineChart.jsx'
+import { useEffect, useMemo, useState } from 'react'
+import LineChart, { CHART_TYPES, EMA_COLORS, EMA_PERIODS, MAX_SIGNAL_LABELS, TREND_COLORS } from '../components/LineChart.jsx'
 import RefreshSelect from '../components/RefreshSelect.jsx'
-import { ema, signalPanel, TREND_EMA, trendIndicator } from '../utils/trendIndicator.js'
+import { ema, signalPanel, trendIndicator } from '../utils/trendIndicator.js'
 import { tradeLevels } from '../utils/tradeLevels.js'
-import { alignInZone, buyingZone, entryRuns, MA_PERIODS, MAX_ENTRY_RUNS, zoneStatus } from '../utils/buyingZone.js'
+import { alignInZone, entryRuns, MAX_ENTRY_RUNS } from '../utils/buyingZone.js'
+import {
+  allMethodZones,
+  confluenceZone,
+  recommendations,
+  ZONE_METHODS,
+  zoneExplainer,
+  zoneFor,
+  zoneStatusFor,
+} from '../utils/buyingZones.js'
 
 /** Candle sizes the backend accepts; the dropdown sets both the refresh interval and the candle size. */
 const TIMEFRAME_OPTIONS_MIN = [1, 5, 15, 30]
@@ -18,6 +27,9 @@ const fmt = (n) =>
   Number(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 const EMPTY = { contracts: [], expiry: null, error: null, loaded: false }
+
+/** Shared empty series, so memoised work keyed on the closes doesn't rerun while nothing has loaded. */
+const NO_CLOSES = []
 
 /** Near-the-money option contracts of the chosen index; reloaded whenever the index changes. */
 function useContracts(indexKey) {
@@ -125,11 +137,20 @@ export default function TopCharts() {
   const [contract, setContract] = useState('')
   const [chartType, setChartType] = useState(CHART_TYPES[0].key)
   // Moving-average period of the buying zone; 0 hides it.
-  const [maPeriod, setMaPeriod] = useState(20)
+  // Buying-zone method: 'ma9', 'ma20', 'ma50', 'fib' or 'cup'; '' hides it.
+  const [zoneMethod, setZoneMethod] = useState('ma20')
+  const zoneOn = zoneMethod !== ''
+  const zoneName = ZONE_METHODS.find((m) => m.key === zoneMethod)?.short ?? ''
   // Trend + QQE indicator with its signal panel.
   const [showTrend, setShowTrend] = useState(true)
-  // Plain 11 EMA overlay, independent of the trend indicator.
-  const [showEma, setShowEma] = useState(false)
+  // EMA overlays switched on, by period; independent of the trend indicator's own 11 EMA.
+  const [emaOn, setEmaOn] = useState(() => new Set())
+  const toggleEma = (p) =>
+    setEmaOn((prev) => {
+      const next = new Set(prev)
+      if (!next.delete(p)) next.add(p)
+      return next
+    })
   // Stop loss and 3 targets: 'auto' follows the trend, or a fixed long/short side; 'off' hides them.
   const [levelsMode, setLevelsMode] = useState('auto')
   const [data, setData] = useState(null)
@@ -189,15 +210,29 @@ export default function TopCharts() {
   else if (options.contracts.length === 0) note = 'No NSE option chain for this index'
   else if (options.expiry) note = `Expiry ${options.expiry}`
 
-  const closes = data?.closes ?? []
-  const zone = maPeriod > 0 && closes.length > 0 ? buyingZone(closes, maPeriod) : null
-  const status = zone ? zoneStatus(zone, closes[closes.length - 1]) : null
+  const closes = data?.closes ?? NO_CLOSES
+  // The cup-and-handle scan is a few tens of milliseconds on a month of candles, so zones are worked out once per
+  // data load rather than on every render (the crosshair re-renders on each mouse move).
+  // Every method's zone, worked out once per data load: the confluence zone and the recommendations both need all of
+  // them, and the cup-and-handle scan is the slow part.
+  const allZones = useMemo(() => (closes.length > 1 ? allMethodZones(closes, 'up', timeframe) : null), [closes, timeframe])
+  const zone = useMemo(() => {
+    if (!zoneOn || closes.length === 0) return null
+    if (zoneMethod === 'confluence') return confluenceZone(closes, 'up', timeframe, allZones)
+    return allZones?.[zoneMethod] ?? zoneFor(zoneMethod, closes, 'up', timeframe)
+  }, [zoneOn, zoneMethod, closes, timeframe, allZones])
+  const recs = useMemo(() => (allZones ? recommendations(allZones, closes) : null), [allZones, closes])
+  const status = zone ? zoneStatusFor(zoneMethod, zone, closes[closes.length - 1]) : null
 
   // Entry points need the strike and the index to agree: the premium in its buying zone while the index is in its
   // own zone in the direction that helps that side (rising for calls, falling for puts). On the index chart the
   // index's own zone is enough.
-  const underlying = useUnderlying(indexKey, timeframe, Boolean(contract) && maPeriod > 0)
+  const underlying = useUnderlying(indexKey, timeframe, Boolean(contract) && zoneOn)
   const niftyDirection = selected?.side === 'PE' ? 'down' : 'up'
+  const underlyingZone = useMemo(
+    () => (zoneOn && underlying?.closes?.length ? zoneFor(zoneMethod, underlying.closes, niftyDirection, timeframe) : null),
+    [zoneOn, zoneMethod, underlying, niftyDirection, timeframe],
+  )
   let gate = null
   let gateReady = !contract
   const candleTimes = data?.candles?.map((c) => c.time)
@@ -209,7 +244,7 @@ export default function TopCharts() {
     underlying.candles.every((c) => Number.isFinite(c.time))
   const timesMissing = Boolean(contract) && Boolean(data?.candles?.length) && !candleTimes.every(Number.isFinite)
   if (zone && contract && hasTimes && candleTimes.length === closes.length) {
-    const uZone = buyingZone(underlying.closes, maPeriod, niftyDirection)
+    const uZone = underlyingZone
     gate = alignInZone(candleTimes, underlying.candles.map((c) => c.time), uZone)
     gateReady = true
   }
@@ -232,30 +267,45 @@ export default function TopCharts() {
       : runs.length
         ? `none open now. The last one was ${priceText(entryRange[0])}–${priceText(entryRange[1])}.`
         : 'none in this window.'
-  const uLast = underlying?.closes?.length
-    ? buyingZone(underlying.closes, maPeriod, niftyDirection).at(-1)
-    : null
+  const bestRec = recs?.bands[0]
+  const insideRec = recs?.bands.find((b) => b.position === 'inside')
+  const recText = !bestRec
+    ? ''
+    : insideRec
+      ? `${insideRec.labels.join(' + ')} agree and the price is inside their zone (${priceText(insideRec.lower)}–${priceText(insideRec.upper)}): a ${insideRec.strength.toLowerCase()} buy setup. The setup fails on a close below ${priceText(insideRec.floor)}${insideRec.target != null ? `; the cup-and-handle target is ${priceText(insideRec.target)}` : ''}.`
+      : bestRec.position === 'above'
+        ? `Wait for a pullback into ${priceText(bestRec.lower)}–${priceText(bestRec.upper)}, where ${bestRec.labels.join(' + ')} agree. Don't chase the price above it.`
+        : `The price is below the best agreed zone (${priceText(bestRec.lower)}–${priceText(bestRec.upper)}, ${bestRec.labels.join(' + ')}), so the pullback has gone deeper than these methods expected. Wait for the price to get back into the zone before buying.`
+  const uLast = underlyingZone?.at(-1) ?? null
   const indexNowText = uLast?.inZone
     ? `${title} is in its zone now.`
     : uLast?.trending
       ? `${title} trend agrees, but its price is outside the zone.`
-      : `${title}'s average is not ${niftyDirection === 'up' ? 'rising' : 'falling'}.`
+      : zoneMethod.startsWith('ma')
+        ? `${title}'s average is not ${niftyDirection === 'up' ? 'rising' : 'falling'}.`
+        : `${title} has no ${zoneName} zone ${niftyDirection === 'up' ? 'for a rise' : 'for a fall'} right now.`
   const { closesById, scanning } = useContractCloses(indexKey, options.contracts, timeframe)
   // Contracts whose latest candle is inside the buying zone right now.
-  const inZoneNow = new Set()
-  let scanned = 0
-  if (maPeriod > 0) {
-    for (const c of options.contracts) {
-      const cl = closesById[c.identifier]
-      if (!cl) continue
-      scanned += 1
-      const z = buyingZone(cl, maPeriod)
-      if (z[z.length - 1]?.inZone) inZoneNow.add(c.identifier)
+  const { inZoneNow, scanned } = useMemo(() => {
+    const set = new Set()
+    let count = 0
+    if (zoneOn) {
+      for (const c of options.contracts) {
+        const cl = closesById[c.identifier]
+        if (!cl) continue
+        count += 1
+        if (zoneFor(zoneMethod, cl, 'up', timeframe).at(-1)?.inZone) set.add(c.identifier)
+      }
     }
-  }
+    return { inZoneNow: set, scanned: count }
+  }, [zoneOn, zoneMethod, options.contracts, closesById, timeframe])
   const zoneContracts = options.contracts.filter((c) => inZoneNow.has(c.identifier))
   const indicator = showTrend && closes.length > 1 ? trendIndicator(closes) : null
-  const emaLine = showEma && closes.length > 1 ? ema(closes, TREND_EMA) : null
+  // Worked out once per data load, not on every crosshair move.
+  const emaLines = useMemo(
+    () => (closes.length > 1 ? EMA_PERIODS.filter((p) => emaOn.has(p)).map((p) => ({ period: p, values: ema(closes, p) })) : []),
+    [closes, emaOn],
+  )
   // Buying an option is always long the premium. On the index chart 'auto' follows the trend indicator's state,
   // going short only on a confirmed bearish trend.
   const autoDirection = selected
@@ -276,7 +326,7 @@ export default function TopCharts() {
   return (
     <main className="page">
       <RefreshSelect value={timeframe} onChange={setTimeframe} options={TIMEFRAME_OPTIONS_MIN} />
-      <h1 className="page-title">Top Charts</h1>
+      <h1 className="page-title">Charts</h1>
 
       <section className="column chart-card">
         <div className="chart-select">
@@ -304,21 +354,21 @@ export default function TopCharts() {
               </option>
             ))}
           </select>
-          <select value={maPeriod} onChange={(e) => setMaPeriod(Number(e.target.value))} aria-label="Buying zone">
-            <option value={0}>Buying zone: off</option>
-            {MA_PERIODS.map((p) => (
-              <option key={p} value={p}>
-                Buying zone: {p} MA
-              </option>
+          <select value={zoneMethod} onChange={(e) => setZoneMethod(e.target.value)} aria-label="Buying zone">
+            <option value="">Buying zone: off</option>
+            {['Moving average', 'Pattern', 'Combined'].map((g) => (
+              <optgroup key={g} label={g}>
+                {ZONE_METHODS.filter((m) => m.group === g).map((m) => (
+                  <option key={m.key} value={m.key}>
+                    {m.label}
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </select>
           <select value={showTrend ? 'on' : 'off'} onChange={(e) => setShowTrend(e.target.value === 'on')} aria-label="Indicator">
             <option value="on">Indicator: Trend + QQE</option>
             <option value="off">Indicator: off</option>
-          </select>
-          <select value={showEma ? 'on' : 'off'} onChange={(e) => setShowEma(e.target.value === 'on')} aria-label="EMA">
-            <option value="off">EMA: off</option>
-            <option value="on">EMA: {TREND_EMA}</option>
           </select>
           <select value={effectiveLevelsMode} onChange={(e) => setLevelsMode(e.target.value)} aria-label="Stop loss and targets">
             <option value="auto">SL + targets: auto</option>
@@ -330,11 +380,34 @@ export default function TopCharts() {
           </select>
           {note && <span className="muted small-text">{note}</span>}
         </div>
+        <div className="ema-toggles" role="group" aria-label="EMA overlays">
+          <span className="small-text">
+            <strong>EMA:</strong>
+          </span>
+          {EMA_PERIODS.map((p) => (
+            <label key={p} className={emaOn.has(p) ? 'ema-toggle on' : 'ema-toggle'} style={{ '--ema': EMA_COLORS[p] }}>
+              <input type="checkbox" checked={emaOn.has(p)} onChange={() => toggleEma(p)} />
+              <span className="ema-swatch" aria-hidden="true" />
+              {p}
+            </label>
+          ))}
+          {emaOn.size > 0 && (
+            <button type="button" className="ema-clear" onClick={() => setEmaOn(new Set())}>
+              Clear
+            </button>
+          )}
+          {emaLines.some((l) => l.values.every((v) => v == null)) && (
+            <span className="muted small-text">
+              EMA {emaLines.filter((l) => l.values.every((v) => v == null)).map((l) => l.period).join(', ')} needs more
+              candles than this chart has.
+            </span>
+          )}
+        </div>
 
-        {maPeriod > 0 && options.contracts.length > 0 && (
+        {zoneOn && options.contracts.length > 0 && (
           <div className="zone-strikes">
             <span className="small-text">
-              <strong>In buying zone now ({maPeriod} MA):</strong>
+              <strong>In buying zone now ({zoneName}):</strong>
             </span>
             {zoneContracts.map((c) => (
               <button
@@ -392,7 +465,77 @@ export default function TopCharts() {
                 candlestick support.
               </p>
             )}
-            <LineChart values={closes} candles={data.candles} type={chartType} zone={zone} entries={runs} indicator={indicator} emaLine={emaLine} emaPeriod={TREND_EMA} levels={levels} viewKey={`${indexKey}|${contract}|${timeframe}`} />
+            <LineChart values={closes} candles={data.candles} type={chartType} zone={zone} entries={runs} indicator={indicator} emaLines={emaLines} levels={levels} viewKey={`${indexKey}|${contract}|${timeframe}`} />
+            {recs && (
+              <div className="signal-panel">
+                <div className="signal-row">
+                  <span className="signal-key">Agreement</span>
+                  <strong>
+                    {recs.bands.length
+                      ? `${recs.bands.length} buy ${recs.bands.length === 1 ? 'zone' : 'zones'} with more than one method behind ${recs.bands.length === 1 ? 'it' : 'them'}`
+                      : 'No two methods point to the same buy zone right now'}
+                  </strong>
+                </div>
+                <div className="signal-row">
+                  <span className="signal-key">Live zones</span>
+                  <span>{recs.live.length ? recs.live.join(', ') : 'none'}</span>
+                </div>
+                {recs.bands.length > 0 && (
+                  <table className="levels-table">
+                    <thead>
+                      <tr>
+                        <th>Buy zone</th>
+                        <th>Methods agreeing</th>
+                        <th>Strength</th>
+                        <th>Price now</th>
+                        <th>Invalid below</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {recs.bands.map((b) => (
+                        <tr key={`${b.lower}-${b.keys.join()}`} className={b.position === 'inside' ? 'rec-live' : ''}>
+                          <td>
+                            <strong>
+                              {priceText(b.lower)}–{priceText(b.upper)}
+                            </strong>
+                          </td>
+                          <td>
+                            {b.labels.join(' + ')}
+                            {b.families.length === 1 && b.count > 1 && (
+                              <span className="muted small-text"> (all moving averages)</span>
+                            )}
+                          </td>
+                          <td className={b.count >= 3 ? 'chg up' : ''}>
+                            {b.strength} ({b.count})
+                          </td>
+                          <td className={b.position === 'inside' ? 'chg up' : 'muted'}>
+                            {b.position === 'inside'
+                              ? 'Inside: entry'
+                              : b.position === 'above'
+                                ? `${priceText(recs.price - b.upper)} above`
+                                : `${priceText(b.lower - recs.price)} below`}
+                          </td>
+                          <td className="chg down">{priceText(b.floor)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                {recs.bands.length > 0 && (
+                  <p className="small-text">
+                    <strong>Recommendation:</strong> {recText}
+                  </p>
+                )}
+                <p className="muted small-text">
+                  A buy zone counts here when the zones of two or more of the 9, 20 and 50 MA, Fibonacci and cup-and-handle
+                  methods overlap on the latest candle. The more methods agree, the stronger it is. Agreement among the
+                  moving averages alone is weaker, because they are one idea at three speeds. &quot;Invalid below&quot;
+                  is the lowest edge of the agreeing zones: a close under it means the setup has failed. Choose{' '}
+                  <em>Buying zone: Confluence</em> to draw these zones on the chart. A rule of thumb, not investment
+                  advice.
+                </p>
+              </div>
+            )}
             {levels && (
               <div className="signal-panel">
                 <div className="signal-row">
@@ -518,8 +661,8 @@ export default function TopCharts() {
                 <strong>Entry points:</strong> {entryText}{' '}
                 <span className="muted">
                   {selected
-                    ? `Orange boxes mark candles where the ${selected.label} premium was in its ${maPeriod} MA buying zone while ${title} was in its own zone on a ${niftyDirection === 'up' ? 'rising' : 'falling'} average.`
-                    : `Orange boxes mark runs of candles that closed in the ${maPeriod} MA buying zone.`}
+                    ? `Orange boxes mark candles where the ${selected.label} premium was in its ${zoneName} buying zone while ${title} was in its own ${zoneName} zone ${niftyDirection === 'up' ? 'for a rise (good for calls)' : 'for a fall (good for puts)'}.`
+                    : `Orange boxes mark runs of candles that closed in the ${zoneName} buying zone.`}
                   {allRuns.length > runs.length && ` Only the latest ${MAX_ENTRY_RUNS} of ${allRuns.length} are drawn.`}
                 </span>
                 {selected && uLast && (
@@ -529,11 +672,11 @@ export default function TopCharts() {
             )}
             {zone && (
               <p className={status.inZone ? 'banner info' : 'muted small-text'}>
-                <strong>Buying zone ({maPeriod} MA):</strong> {status.text}
+                <strong>Buying zone ({zoneName}):</strong> {status.text}
                 <span className="muted small-text">
                   {' '}
-                  The shaded band is the {maPeriod}-candle average ± half a standard deviation, shown only while the
-                  average is rising. Blue columns and dots mark candles that closed inside it. A rule of thumb, not investment advice.
+                  {zoneExplainer(zoneMethod)} Blue columns and dots mark candles that closed inside it. A rule of thumb,
+                  not investment advice.
                 </span>
               </p>
             )}

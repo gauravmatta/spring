@@ -80,10 +80,10 @@ export default function NiftyStrikes() {
   const [lastUpdated, setLastUpdated] = useState(null)
   // Timeframe the shown data was checked on; lags the dropdown until the new response arrives.
   const [checkedTimeframe, setCheckedTimeframe] = useState(null)
-  // Nifty chart patterns the user wants applied; all on by default.
-  const [selected, setSelected] = useState(() => new Set(ALL_PATTERN_IDS))
-  // Whether each contract's own premium chart must show an ascending continuous triangle; on by default.
-  const [triangle, setTriangle] = useState(true)
+  // Nifty chart patterns the user wants applied; none until they tick one, so the page opens on the whole chain.
+  const [selected, setSelected] = useState(() => new Set())
+  // Whether each contract's own premium chart must show an ascending continuous triangle; off by default.
+  const [triangle, setTriangle] = useState(false)
   const atmRef = useRef(null)
   const scrolledForExpiry = useRef(null)
 
@@ -160,7 +160,7 @@ export default function NiftyStrikes() {
   return (
     <main className="page">
       <RefreshSelect value={refreshMin} onChange={setRefreshMin} options={TIMEFRAME_OPTIONS_MIN} />
-      <h1 className="page-title">Nifty Strikes</h1>
+      <h1 className="page-title">Strikes</h1>
 
       <div className="strikes-toolbar">
         {data && (

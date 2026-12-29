@@ -42,14 +42,29 @@ const fmtTime = (sec, withDate) =>
     hour12: false,
   })
 
+/** Whether two pattern-zone entries belong to the same setup (same swing or same cup), so their band joins up. */
+function sameZoneShape(a, b) {
+  if (!a || !b || a.kind !== b.kind) return false
+  if (a.kind === 'fib') return a.swing[0] === b.swing[0] && a.swing[1] === b.swing[1]
+  if (a.kind === 'cup' || a.kind === 'combo') return a.cup[0] === b.cup[0] && a.cup[2] === b.cup[2]
+  if (a.kind === 'confluence') return a.methods.join() === b.methods.join() && a.lower === b.lower && a.upper === b.upper
+  return true
+}
+
 const istDay = (sec) => new Date(sec * 1000).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })
 
 /**
  * Dependency-free SVG price chart that fills its container, with a crosshair: hovering shows the price at the
  * cursor on the price axis, the candle's time on the time axis, and that candle's values above the chart.
  */
-/** Colour of the plain EMA overlay; distinct from the trend line's green/blue/red and the MA's dashed blue. */
-export const EMA_COLOR = '#8e44ad'
+/** EMA periods offered as overlays, shortest first. */
+export const EMA_PERIODS = [9, 11, 20, 21, 50, 200]
+
+/**
+ * One colour per EMA period, kept apart from the candles' green/red, the trend line's green/blue/red and the buying
+ * zone's blue. The pairs that sit close together (9/11, 20/21) get clearly different hues so they stay tellable apart.
+ */
+export const EMA_COLORS = { 9: '#e67e22', 11: '#8e44ad', 20: '#d4ac0d', 21: '#16a3b8', 50: '#c0397a', 200: '#2c3e50' }
 
 export default function LineChart({
   values,
@@ -58,8 +73,7 @@ export default function LineChart({
   zone = null,
   entries = null,
   indicator = null,
-  emaLine = null,
-  emaPeriod = 11,
+  emaLines = [],
   levels = null,
   viewKey = '',
 }) {
@@ -115,8 +129,7 @@ export default function LineChart({
           zone={zone}
           entries={entries}
           indicator={indicator}
-          emaLine={emaLine}
-          emaPeriod={emaPeriod}
+          emaLines={emaLines}
           levels={levels}
           hover={hover}
           setHover={setHover}
@@ -140,8 +153,7 @@ function Chart({
   zone,
   entries,
   indicator,
-  emaLine,
-  emaPeriod,
+  emaLines,
   levels,
   hover,
   setHover,
@@ -277,14 +289,37 @@ function Chart({
   const bandRuns = []
   let run = []
   zone?.forEach((z, i) => {
-    if (z?.trending) run.push(i)
-    else if (run.length) {
-      bandRuns.push(run)
-      run = []
+    // A band is one unbroken shaded shape: it ends when the zone stops, and for pattern zones also when a new
+    // swing or a new cup takes over, so two setups are never joined into one polygon.
+    const prev = run.length ? zone[run[run.length - 1]] : null
+    const continues = !prev || !prev.kind || sameZoneShape(prev, z)
+    if (z?.trending && continues) run.push(i)
+    else {
+      if (run.length) bandRuns.push(run)
+      run = z?.trending ? [i] : []
     }
   })
   if (run.length) bandRuns.push(run)
-  const maPts = zone ? zone.map((z, i) => (z ? [x(i), yc(z.ma)] : null)).filter(Boolean) : []
+  // Only moving-average zones have an average to draw; pattern zones carry their own geometry instead.
+  const maPts = zone ? zone.map((z, i) => (z?.ma != null ? [x(i), yc(z.ma)] : null)).filter(Boolean) : []
+  // The latest Fibonacci swing and the latest cup on screen, drawn as reference lines.
+  let lastZi = -1
+  if (zone) for (let i = zone.length - 1; i >= 0 && lastZi < 0; i--) if (zone[i]?.levels || zone[i]?.cup) lastZi = i
+  const lastZ = lastZi >= 0 ? zone[lastZi] : null
+  // Reference lines run to where the setup ended (it broke, or a new one took over); only a live one reaches the edge.
+  const setupEndX = lastZi === n - 1 ? plotRight : x(lastZi)
+  // Fibonacci labels: keep the most useful ones and drop any that would overlap a label already placed.
+  const fibLabels = new Set()
+  if (lastZ?.levels) {
+    const placed = []
+    for (const r of [...(lastZ.gold ?? [0.5, 0.618]), 0.786, 0, 1, 0.382, 0.5, 0.618, 0.236]) {
+      const lv = lastZ.levels.find((l) => l.ratio === r)
+      if (lv && placed.every((py) => Math.abs(py - y(lv.price)) >= 11)) {
+        placed.push(y(lv.price))
+        fibLabels.add(r)
+      }
+    }
+  }
   const overlay = zone && (
     <>
       {bandRuns.map((r) => {
@@ -303,6 +338,47 @@ function Chart({
       {maPts.length > 1 && (
         <polyline points={join(maPts)} fill="none" stroke="#2f7de1" strokeWidth="1.5" strokeDasharray="5 3" />
       )}
+      {lastZ?.levels && (() => {
+        const [s0, e0] = lastZ.swing
+        const from = x(s0)
+        return (
+          <g>
+            <line x1={from} x2={x(e0)} y1={yc(values[s0])} y2={yc(values[e0])} stroke="#7a5af8" strokeWidth="1.2" strokeDasharray="3 3" />
+            {lastZ.levels.map((lv) => {
+              // The levels bounding the buying band are drawn heavier; Fibonacci's golden zone unless the zone says otherwise.
+              const inGold = (lastZ.gold ?? [0.5, 0.618]).includes(lv.ratio)
+              return (
+                <g key={lv.ratio}>
+                  <line x1={from} x2={setupEndX} y1={y(lv.price)} y2={y(lv.price)} stroke="#7a5af8" strokeWidth={inGold ? 1.2 : 0.8} opacity={inGold ? 0.9 : 0.55} />
+                  {fibLabels.has(lv.ratio) && (
+                    <text x={from + 3} y={y(lv.price) - 2} className="chart-fib-label">
+                      {(lv.ratio * 100).toFixed(1).replace(/\.0$/, '')}% {fmt(lv.price)}
+                    </text>
+                  )}
+                </g>
+              )
+            })}
+          </g>
+        )
+      })()}
+      {lastZ?.cup && (() => {
+        const [l0, b0, r0] = lastZ.cup
+        // A smooth arc through the rims and the bottom, plus the rim (resistance) and the measured target.
+        const path = `M ${x(l0)} ${yc(values[l0])} Q ${x(b0)} ${yc(2 * values[b0] - (values[l0] + values[r0]) / 2)} ${x(r0)} ${yc(values[r0])}`
+        return (
+          <g>
+            <path d={path} fill="none" stroke="#7a5af8" strokeWidth="1.6" />
+            <line x1={x(l0)} x2={setupEndX} y1={y(lastZ.rim)} y2={y(lastZ.rim)} stroke="#7a5af8" strokeWidth="1.2" />
+            <text x={x(l0) + 3} y={y(lastZ.rim) - 3} className="chart-fib-label">
+              Rim {fmt(lastZ.rim)}
+            </text>
+            <line x1={x(r0)} x2={setupEndX} y1={y(lastZ.target)} y2={y(lastZ.target)} stroke="#7a5af8" strokeWidth="1" strokeDasharray="2 3" />
+            <text x={x(r0) + 3} y={y(lastZ.target) - 3} className="chart-fib-label">
+              Cup target {fmt(lastZ.target)}
+            </text>
+          </g>
+        )
+      })()}
       {zone.map((z, i) =>
         z?.inZone ? (
           <rect key={i} x={x(i) - Math.max(1, slot / 2)} y={PAD.top} width={Math.max(2, slot)} height={innerH} fill="#2f7de1" opacity="0.12" />
@@ -377,29 +453,40 @@ function Chart({
     </>
   )
 
-  // Plain EMA overlay: one solid line, broken only where the EMA has no value yet.
-  const emaPaths = []
-  if (emaLine) {
+  // EMA overlays: one solid line per period, broken only where the EMA has no value yet. Longer periods are drawn
+  // first and a little thicker, so the fast averages sit on top and the slow ones read as the backdrop.
+  const emaLayer = [...emaLines].reverse().map(({ period, values: ev }) => {
+    const paths = []
     let cur = []
-    emaLine.forEach((v, i) => {
+    ev.forEach((v, i) => {
       if (v == null) {
-        if (cur.length > 1) emaPaths.push(cur)
+        if (cur.length > 1) paths.push(cur)
         cur = []
       } else cur.push([x(i), yc(v)])
     })
-    if (cur.length > 1) emaPaths.push(cur)
-  }
-  const emaLayer = emaPaths.map((p, k) => (
-    <polyline key={`ema${k}`} points={join(p)} fill="none" stroke={EMA_COLOR} strokeWidth="1.8" strokeLinejoin="round" />
-  ))
+    if (cur.length > 1) paths.push(cur)
+    return paths.map((pp, k) => (
+      <polyline
+        key={`ema${period}-${k}`}
+        points={join(pp)}
+        fill="none"
+        stroke={EMA_COLORS[period]}
+        strokeWidth={period >= 50 ? 2 : 1.6}
+        strokeLinejoin="round"
+      />
+    ))
+  })
 
   // Trade levels: shaded risk (entry to stop) and reward (entry to T3) boxes, then a line per level. Levels can sit
   // only a few pixels apart, so their labels are spread out vertically and kept readable.
   const LEVEL_LABEL_H = 12
+  // The entry is the latest close, so it sits on the live price. The live price tag on the axis already shows the
+  // number, so its "Entry" label just says what that line is; away from the live price it carries its own number.
+  const entryIsLive = Boolean(levels) && Math.abs(levels.entry - lastClose) < 1e-9
   const levelItems = levels
     ? [
         { key: 'SL', text: `SL ${fmt(levels.stop)}`, price: levels.stop, col: DOWN },
-        { key: 'Entry', text: `Entry ${fmt(levels.entry)}`, price: levels.entry, col: '#1c2530' },
+        { key: 'Entry', text: entryIsLive ? 'Entry' : `Entry ${fmt(levels.entry)}`, price: levels.entry, col: entryIsLive ? color : '#1c2530' },
         ...levels.targets.map((t) => ({ key: t.label, text: `${t.label} ${fmt(t.price)}`, price: t.price, col: UP })),
       ]
     : []
@@ -545,8 +632,7 @@ function Chart({
         time={times ? fmtTime(times[legendI], true) : `Candle ${legendI + 1} of ${n}`}
         ma={zone?.[legendI]}
         indicator={indicator}
-        emaValue={emaLine?.[legendI]}
-        emaPeriod={emaPeriod}
+        emaValues={emaLines.map((l) => ({ period: l.period, value: l.values[legendI] }))}
         cursorPrice={hv ? priceAt(hv.py) : null}
       />
       <div className="chart-tools">
@@ -669,7 +755,7 @@ function Chart({
 }
 
 /** Values of the hovered candle (or the latest one), shown above the chart like a trading terminal's data line. */
-function Legend({ i, hovering, values, bar, time, ma, indicator, emaValue, emaPeriod, cursorPrice }) {
+function Legend({ i, hovering, values, bar, time, ma, indicator, emaValues = [], cursorPrice }) {
   const close = values[i]
   const prev = i > 0 ? values[i - 1] : null
   const chg = prev != null ? close - prev : null
@@ -706,9 +792,16 @@ function Legend({ i, hovering, values, bar, time, ma, indicator, emaValue, emaPe
           {prev ? fmt((chg / prev) * 100) : '0.00'}%)
         </span>
       )}
-      {ma && (
+      {ma && ma.ma != null && (
         <span style={{ color: '#2f7de1' }}>
           MA <b>{fmt(ma.ma)}</b>
+          {ma.inZone ? ' · in zone' : ''}
+        </span>
+      )}
+      {ma && ma.ma == null && (
+        <span style={{ color: '#2f7de1' }}>
+          Zone <b>{fmt(ma.lower)}–{fmt(ma.upper)}</b>
+          {ma.count ? ` · ${ma.count} methods agree` : ''}
           {ma.inZone ? ' · in zone' : ''}
         </span>
       )}
@@ -717,10 +810,12 @@ function Legend({ i, hovering, values, bar, time, ma, indicator, emaValue, emaPe
           Trend EMA <b>{fmt(ema)}</b>
         </span>
       )}
-      {emaValue != null && (
-        <span style={{ color: EMA_COLOR }}>
-          EMA {emaPeriod} <b>{fmt(emaValue)}</b>
-        </span>
+      {emaValues.map(({ period, value }) =>
+        value == null ? null : (
+          <span key={period} style={{ color: EMA_COLORS[period] }}>
+            EMA {period} <b>{fmt(value)}</b>
+          </span>
+        ),
       )}
       {cursorPrice != null && (
         <span className="chart-legend-cursor">

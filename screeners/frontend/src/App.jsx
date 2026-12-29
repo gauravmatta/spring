@@ -17,7 +17,7 @@ const PAGES = {
 const TABS = Object.keys(PAGES)
 
 /** Tab labels where the component name isn't readable as is. */
-const LABELS = { BuyableNow: 'Buyable Now', TopCharts: 'Top Charts' }
+const LABELS = { BuyableNow: 'Buyable Now', TopCharts: 'Charts', NiftyStrikes: 'Strikes' }
 
 export default function App() {
   const [tab, setTab] = useState('Market')
