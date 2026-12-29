@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import LineChart, { CHART_TYPES, MAX_SIGNAL_LABELS, TREND_COLORS } from '../components/LineChart.jsx'
 import RefreshSelect from '../components/RefreshSelect.jsx'
-import { signalPanel, trendIndicator } from '../utils/trendIndicator.js'
+import { ema, signalPanel, TREND_EMA, trendIndicator } from '../utils/trendIndicator.js'
+import { tradeLevels } from '../utils/tradeLevels.js'
 import { alignInZone, buyingZone, entryRuns, MA_PERIODS, MAX_ENTRY_RUNS, zoneStatus } from '../utils/buyingZone.js'
 
 /** Candle sizes the backend accepts; the dropdown sets both the refresh interval and the candle size. */
@@ -127,6 +128,10 @@ export default function TopCharts() {
   const [maPeriod, setMaPeriod] = useState(20)
   // Trend + QQE indicator with its signal panel.
   const [showTrend, setShowTrend] = useState(true)
+  // Plain 11 EMA overlay, independent of the trend indicator.
+  const [showEma, setShowEma] = useState(false)
+  // Stop loss and 3 targets: 'auto' follows the trend, or a fixed long/short side; 'off' hides them.
+  const [levelsMode, setLevelsMode] = useState('auto')
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   const options = useContracts(indexKey)
@@ -250,6 +255,19 @@ export default function TopCharts() {
   }
   const zoneContracts = options.contracts.filter((c) => inZoneNow.has(c.identifier))
   const indicator = showTrend && closes.length > 1 ? trendIndicator(closes) : null
+  const emaLine = showEma && closes.length > 1 ? ema(closes, TREND_EMA) : null
+  // Buying an option is always long the premium. On the index chart 'auto' follows the trend indicator's state,
+  // going short only on a confirmed bearish trend.
+  const autoDirection = selected
+    ? 'long'
+    : (indicator ?? (closes.length > 1 ? trendIndicator(closes) : null))?.state.at(-1) === 'bear'
+      ? 'short'
+      : 'long'
+  // Buying a call or a put profits when its premium rises, so a contract is never planned as a short. A 'short'
+  // choice made on the index therefore falls back to auto (long) as soon as a contract is picked.
+  const effectiveLevelsMode = selected && levelsMode === 'short' ? 'auto' : levelsMode
+  const levelDirection = effectiveLevelsMode === 'auto' ? autoDirection : effectiveLevelsMode
+  const levels = effectiveLevelsMode !== 'off' && closes.length > 2 ? tradeLevels(closes, data?.candles, levelDirection, 0.05) : null
   const panel = indicator ? signalPanel(indicator, closes, selected ? selected.side : 'index') : null
   const first = closes[0]
   const last = closes[closes.length - 1]
@@ -297,6 +315,18 @@ export default function TopCharts() {
           <select value={showTrend ? 'on' : 'off'} onChange={(e) => setShowTrend(e.target.value === 'on')} aria-label="Indicator">
             <option value="on">Indicator: Trend + QQE</option>
             <option value="off">Indicator: off</option>
+          </select>
+          <select value={showEma ? 'on' : 'off'} onChange={(e) => setShowEma(e.target.value === 'on')} aria-label="EMA">
+            <option value="off">EMA: off</option>
+            <option value="on">EMA: {TREND_EMA}</option>
+          </select>
+          <select value={effectiveLevelsMode} onChange={(e) => setLevelsMode(e.target.value)} aria-label="Stop loss and targets">
+            <option value="auto">SL + targets: auto</option>
+            <option value="long">SL + targets: long</option>
+            <option value="short" disabled={Boolean(selected)}>
+              SL + targets: short{selected ? ' (index only)' : ''}
+            </option>
+            <option value="off">SL + targets: off</option>
           </select>
           {note && <span className="muted small-text">{note}</span>}
         </div>
@@ -362,7 +392,74 @@ export default function TopCharts() {
                 candlestick support.
               </p>
             )}
-            <LineChart values={closes} candles={data.candles} type={chartType} zone={zone} entries={runs} indicator={indicator} />
+            <LineChart values={closes} candles={data.candles} type={chartType} zone={zone} entries={runs} indicator={indicator} emaLine={emaLine} emaPeriod={TREND_EMA} levels={levels} viewKey={`${indexKey}|${contract}|${timeframe}`} />
+            {levels && (
+              <div className="signal-panel">
+                <div className="signal-row">
+                  <span className="signal-key">Trade plan</span>
+                  <strong className={levels.direction === 'long' ? 'chg up' : 'chg down'}>
+                    {levels.direction === 'long' ? (selected ? `Buy ${selected.label}` : 'Long') : 'Short'}
+                  </strong>
+                  <span className="muted small-text">
+                    {effectiveLevelsMode === 'auto'
+                      ? selected
+                        ? 'Option buying is always long the premium.'
+                        : `Auto: ${levels.direction === 'short' ? 'trend is bearish' : 'trend is not bearish'}.`
+                      : 'Side chosen manually.'}
+                  </span>
+                </div>
+                <table className="levels-table">
+                  <thead>
+                    <tr>
+                      <th>Level</th>
+                      <th>Price</th>
+                      <th>From entry</th>
+                      <th>Reward:risk</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {levels.targets
+                      .slice()
+                      .reverse()
+                      .map((t) => (
+                        <tr key={t.label}>
+                          <td className="chg up">{t.label}</td>
+                          <td>{fmt(t.price)}</td>
+                          <td className="chg up">
+                            {fmt(t.price - levels.entry)} ({t.pct >= 0 ? '+' : ''}
+                            {fmt(t.pct)}%)
+                          </td>
+                          <td>{t.multiple}:1</td>
+                        </tr>
+                      ))}
+                    <tr>
+                      <td>
+                        <strong>Entry</strong>
+                      </td>
+                      <td>
+                        <strong>{fmt(levels.entry)}</strong>
+                      </td>
+                      <td>—</td>
+                      <td>—</td>
+                    </tr>
+                    <tr>
+                      <td className="chg down">Stop loss</td>
+                      <td>{fmt(levels.stop)}</td>
+                      <td className="chg down">
+                        {fmt(levels.stop - levels.entry)} ({levels.direction === 'long' ? '-' : '+'}
+                        {fmt(levels.riskPct)}%)
+                      </td>
+                      <td>—</td>
+                    </tr>
+                  </tbody>
+                </table>
+                <p className="muted small-text">
+                  Entry is the latest close. The stop sits beyond the swing {levels.direction === 'long' ? 'low' : 'high'} of the last 10
+                  candles, kept between 1 and 3 average candle ranges away; targets are 1, 2 and 3 times that risk. Levels
+                  move with every new candle. A rule of thumb, not investment advice.
+                </p>
+              </div>
+            )}
             {showTrend && (
               <div className="signal-panel">
                 {panel ? (
