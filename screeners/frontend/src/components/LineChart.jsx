@@ -2,9 +2,10 @@ const W = 600
 const H = 220
 const PAD = { top: 12, right: 64, bottom: 12, left: 8 }
 
-/** Chart types that can be drawn from closing prices alone. */
+/** Chart types; candlestick also needs each candle's open, high and low (`candles`). */
 export const CHART_TYPES = [
   { key: 'line', label: 'Line' },
+  { key: 'candlestick', label: 'Candlestick' },
   { key: 'area', label: 'Area' },
   { key: 'step', label: 'Step' },
   { key: 'bar', label: 'Bar' },
@@ -15,11 +16,13 @@ const fmt = (n) =>
   Number(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 /** Dependency-free SVG chart of a series of closes, coloured by whether it ended above where it started. */
-export default function LineChart({ values, type = 'line' }) {
+export default function LineChart({ values, candles, type = 'line' }) {
   if (!values || values.length < 2) return <p className="muted">Not enough candles to draw a chart.</p>
 
-  const min = Math.min(...values)
-  const max = Math.max(...values)
+  const ohlc = type === 'candlestick' && candles?.length === values.length ? candles : null
+  // Candlesticks span each candle's full high–low range, so scale the axis to that rather than to closes.
+  const min = ohlc ? Math.min(...ohlc.map((c) => c.low)) : Math.min(...values)
+  const max = ohlc ? Math.max(...ohlc.map((c) => c.high)) : Math.max(...values)
   const span = max - min || 1
   const innerW = W - PAD.left - PAD.right
   const innerH = H - PAD.top - PAD.bottom
@@ -54,6 +57,22 @@ export default function LineChart({ values, type = 'line' }) {
       marks = pts.map(([px, py], i) => (
         <rect key={i} x={px - barW / 2} y={py} width={barW} height={Math.max(1, baseline - py)} fill={color} opacity="0.85" />
       ))
+      break
+    case 'candlestick':
+      marks = ohlc
+        ? ohlc.map((c, i) => {
+            const rising = c.close >= c.open
+            const fill = rising ? '#1a8f4c' : '#d23f3f'
+            const top = y(Math.max(c.open, c.close))
+            const bodyH = Math.max(1, Math.abs(y(c.open) - y(c.close)))
+            return (
+              <g key={i}>
+                <line x1={pts[i][0]} x2={pts[i][0]} y1={y(c.high)} y2={y(c.low)} stroke={fill} strokeWidth="1" />
+                <rect x={pts[i][0] - barW / 2} y={top} width={barW} height={bodyH} fill={fill} />
+              </g>
+            )
+          })
+        : <polyline points={join(pts)} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" />
       break
     case 'dots':
       marks = pts.map(([px, py], i) => <circle key={i} cx={px} cy={py} r={n > 150 ? 1.5 : 2.5} fill={color} />)

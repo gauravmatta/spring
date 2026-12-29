@@ -35,6 +35,7 @@ import com.example.screeners.dtos.AscendingContinuousPatternResult;
 import com.example.screeners.dtos.BearishRectangleResult;
 import com.example.screeners.dtos.BuyableNowResult;
 import com.example.screeners.dtos.BuyablePick;
+import com.example.screeners.dtos.Candle;
 import com.example.screeners.dtos.CupAndHandleResult;
 import com.example.screeners.dtos.InvertedCupAndHandleResult;
 import com.example.screeners.dtos.TriangleBottomResult;
@@ -87,7 +88,7 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 	}
 
 	@JsonIgnoreProperties(ignoreUnknown = true)
-	record PriceSeries(List<Double> close) {
+	record PriceSeries(List<Double> open, List<Double> high, List<Double> low, List<Double> close) {
 	}
 
 	@JsonIgnoreProperties(ignoreUnknown = true)
@@ -149,6 +150,7 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 	private final Map<String, Cached<Quote>> quoteCache = new ConcurrentHashMap<>();
 	private final Map<String, Cached<OptionChain>> chainCache = new ConcurrentHashMap<>();
 	private final Map<String, Cached<List<Double>>> intradayCache = new ConcurrentHashMap<>();
+	private final Map<String, Cached<List<Candle>>> candleCache = new ConcurrentHashMap<>();
 	private final Map<String, Cached<List<List<Double>>>> optionTickCache = new ConcurrentHashMap<>();
 	private volatile boolean nseWarmedUp;
 
@@ -224,6 +226,97 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 				.toList();
 		intradayCache.put(cacheKey, new Cached<>(closes, System.nanoTime()));
 		return closes;
+	}
+
+	@Override
+	public List<Candle> getIntradayCandles(String yahooSymbol, int timeframeMinutes) throws IOException {
+		String range = YAHOO_RANGES.get(timeframeMinutes);
+		if (range == null) {
+			throw new IllegalArgumentException("Unsupported timeframe " + timeframeMinutes
+					+ " minutes; supported: " + new TreeSet<>(YAHOO_RANGES.keySet()));
+		}
+		String cacheKey = yahooSymbol + "|" + timeframeMinutes;
+		Cached<List<Candle>> cached = candleCache.get(cacheKey);
+		if (cached != null && cached.isFresh(INTRADAY_TTL)) {
+			return cached.value();
+		}
+
+		ChartResponse body = yahoo.get()
+				.uri(APIConstants.YAHOO_CHART_INTRADAY, yahooSymbol, timeframeMinutes, range)
+				.retrieve()
+				.body(ChartResponse.class);
+
+		if (body == null || body.chart() == null || body.chart().result() == null
+				|| body.chart().result().isEmpty()) {
+			throw new IOException("No intraday prices returned by Yahoo for " + yahooSymbol);
+		}
+		Indicators indicators = body.chart().result().get(0).indicators();
+		if (indicators == null || indicators.quote() == null || indicators.quote().isEmpty()) {
+			throw new IOException("No intraday candles returned by Yahoo for " + yahooSymbol);
+		}
+		PriceSeries q = indicators.quote().get(0);
+		if (q.open() == null || q.high() == null || q.low() == null || q.close() == null) {
+			throw new IOException("Incomplete intraday candles returned by Yahoo for " + yahooSymbol);
+		}
+
+		// Yahoo uses null for candles without a trade; drop any candle missing a value.
+		int n = Math.min(Math.min(q.open().size(), q.high().size()), Math.min(q.low().size(), q.close().size()));
+		List<Candle> candles = new ArrayList<>(n);
+		for (int i = 0; i < n; i++) {
+			Double o = q.open().get(i), h = q.high().get(i), l = q.low().get(i), c = q.close().get(i);
+			if (o != null && h != null && l != null && c != null) {
+				candles.add(new Candle(o, h, l, c));
+			}
+		}
+		List<Candle> result = List.copyOf(candles);
+		candleCache.put(cacheKey, new Cached<>(result, System.nanoTime()));
+		return result;
+	}
+
+	@Override
+	public List<Candle> getOptionIntradayCandles(String identifier, int timeframeMinutes) throws IOException {
+		if (identifier == null || identifier.isBlank()) {
+			throw new IllegalArgumentException("identifier is required");
+		}
+		if (!YAHOO_RANGES.containsKey(timeframeMinutes)) {
+			throw new IllegalArgumentException("Unsupported timeframe " + timeframeMinutes
+					+ " minutes; supported: " + new TreeSet<>(YAHOO_RANGES.keySet()));
+		}
+		return ticksToCandles(getOptionTicks(identifier.trim()), timeframeMinutes);
+	}
+
+	/**
+	 * Groups [epoch millis, price] ticks, oldest first, into candles of {@code timeframeMinutes}. NSE timestamps are
+	 * IST wall-clock time written as if UTC, so buckets line up with the 09:15 open (see getOptionIntradayCloses).
+	 */
+	static List<Candle> ticksToCandles(List<List<Double>> ticks, int timeframeMinutes) {
+		long bucketMillis = timeframeMinutes * 60_000L;
+		List<Candle> candles = new ArrayList<>();
+		long currentBucket = Long.MIN_VALUE;
+		double open = 0, high = 0, low = 0, close = 0;
+		for (List<Double> tick : ticks) {
+			if (tick == null || tick.size() < 2 || tick.get(0) == null || tick.get(1) == null) {
+				continue;
+			}
+			long bucket = Math.floorDiv(tick.get(0).longValue(), bucketMillis);
+			double price = tick.get(1);
+			if (bucket != currentBucket) {
+				if (currentBucket != Long.MIN_VALUE) {
+					candles.add(new Candle(open, high, low, close));
+				}
+				currentBucket = bucket;
+				open = high = low = close = price;
+			}
+			else {
+				high = Math.max(high, price);
+				low = Math.min(low, price);
+				close = price;
+			}
+		}
+		if (currentBucket != Long.MIN_VALUE) {
+			candles.add(new Candle(open, high, low, close));
+		}
+		return List.copyOf(candles);
 	}
 
 	@Override

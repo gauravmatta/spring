@@ -9,6 +9,7 @@ import java.util.Optional;
 import java.util.Set;
 
 import com.example.screeners.dtos.BuyableNowResult;
+import com.example.screeners.dtos.Candle;
 import com.example.screeners.dtos.OptionChain;
 import com.example.screeners.util.BearishPatternFilter;
 import com.example.screeners.util.BullishPatternFilter;
@@ -78,6 +79,24 @@ public interface IndexQuoteService {
 	 * @throws IllegalArgumentException for any other candle size
 	 */
 	List<Double> getIntradayCloses(String yahooSymbol, int timeframeMinutes) throws IOException;
+
+	/**
+	 * Live intraday candles (open, high, low, close) of an index, oldest first, over the same range as
+	 * {@link #getIntradayCloses(String, int)}. Candles Yahoo reports without a trade are left out.
+	 *
+	 * @param timeframeMinutes candle size in minutes: 1, 5, 15 or 30
+	 * @throws IllegalArgumentException for any other candle size
+	 */
+	List<Candle> getIntradayCandles(String yahooSymbol, int timeframeMinutes) throws IOException;
+
+	/**
+	 * Live candles (open, high, low, close) of one option contract's premium for the current session, oldest first,
+	 * built from the same ticks as {@link #getOptionIntradayCloses(String, int)}.
+	 *
+	 * @param timeframeMinutes candle size in minutes: 1, 5, 15 or 30
+	 * @throws IllegalArgumentException for a blank identifier or an unsupported candle size
+	 */
+	List<Candle> getOptionIntradayCandles(String identifier, int timeframeMinutes) throws IOException;
 
 	/** {@link #getIntradayCloses(String, int)} with 1-minute candles. */
 	default List<Double> getIntradayCloses(String yahooSymbol) throws IOException {

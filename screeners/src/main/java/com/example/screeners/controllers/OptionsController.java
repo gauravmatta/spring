@@ -23,6 +23,7 @@ import java.util.stream.Stream;
 import com.example.screeners.constants.APIConstants;
 import com.example.screeners.dtos.AscendingContinuousPatternResult;
 import com.example.screeners.dtos.BuyableNowResult;
+import com.example.screeners.dtos.Candle;
 import com.example.screeners.dtos.OptionChain;
 import com.example.screeners.dtos.OptionLeg;
 import com.example.screeners.dtos.OptionSide;
@@ -55,8 +56,17 @@ public class OptionsController {
 			double changePercent, double dayHigh, double dayLow, int atmStrike, List<Strike> strikes) {
 	}
 
-	/** Intraday candle closes of an index, oldest first; the last value is the still-forming candle. */
-	public record IndexChart(String index, String symbol, String contract, int timeframe, List<Double> closes) {
+	/**
+	 * Intraday candles of an index or one of its option contracts, oldest first; the last one is still forming.
+	 * {@code closes} repeats each candle's close for charts that only need a price series.
+	 */
+	public record IndexChart(String index, String symbol, String contract, int timeframe, List<Candle> candles,
+			List<Double> closes) {
+
+		static IndexChart of(String index, String symbol, String contract, int timeframe, List<Candle> candles) {
+			return new IndexChart(index, symbol, contract, timeframe, candles,
+					candles.stream().map(Candle::close).toList());
+		}
 	}
 
 	/** One option contract that can be charted; {@code identifier} is what the chart endpoint's {@code contract} takes. */
@@ -123,8 +133,8 @@ public class OptionsController {
 		String key = index.toLowerCase();
 		if (contract == null || contract.isBlank()) {
 			try {
-				return new IndexChart(key, meta.yahooSymbol(), null, timeframe,
-						quotes.getIntradayCloses(meta.yahooSymbol(), timeframe));
+				return IndexChart.of(key, meta.yahooSymbol(), null, timeframe,
+						quotes.getIntradayCandles(meta.yahooSymbol(), timeframe));
 			}
 			catch (IOException | RuntimeException e) {
 				throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
@@ -140,8 +150,8 @@ public class OptionsController {
 			if (!listed) {
 				throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown contract for " + key + ": " + contract);
 			}
-			return new IndexChart(key, meta.yahooSymbol(), contract, timeframe,
-					quotes.getOptionIntradayCloses(contract, timeframe));
+			return IndexChart.of(key, meta.yahooSymbol(), contract, timeframe,
+					quotes.getOptionIntradayCandles(contract, timeframe));
 		}
 		catch (IOException | RuntimeException e) {
 			if (e instanceof ResponseStatusException rse) {

@@ -163,7 +163,7 @@ export default function TopCharts() {
               · {selected ? 'Premium' : 'Index'} · {timeframe}-minute candles · High {fmt(Math.max(...closes))} · Low{' '}
               {fmt(Math.min(...closes))}
             </p>
-            <LineChart values={closes} type={chartType} />
+            <LineChart values={closes} candles={data.candles} type={chartType} />
           </>
         )}
       </section>
