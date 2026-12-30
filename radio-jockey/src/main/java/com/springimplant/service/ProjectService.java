@@ -1,0 +1,44 @@
+package com.springimplant.service;
+
+import java.util.List;
+
+import com.springimplant.dtos.ProjectResponse;
+import com.springimplant.dtos.ProjectSongRef;
+import com.springimplant.dtos.ProjectSongResponse;
+
+public interface ProjectService {
+
+    /**
+     * Saves a new project. The name is trimmed and must be unique, ignoring letter case.
+     *
+     * @throws org.springframework.web.server.ResponseStatusException 409 when the name is already taken
+     */
+    ProjectResponse create(String name, String description);
+
+    /** All projects, newest first. */
+    List<ProjectResponse> findAll();
+
+    /**
+     * The songs added to a project, in the order they were added.
+     *
+     * @throws org.springframework.web.server.ResponseStatusException 404 when the project does not exist
+     */
+    List<ProjectSongResponse> findSongs(long projectId);
+
+    /**
+     * Adds songs from the {@code songs} table to a project. A song that is already in the project is
+     * skipped, so adding the same song twice changes nothing.
+     *
+     * @return the project's songs after the change
+     * @throws org.springframework.web.server.ResponseStatusException 404 when the project does not
+     *         exist, 400 when a song id does not exist
+     */
+    List<ProjectSongResponse> addSongs(long projectId, List<Long> songIds);
+
+    /**
+     * Looks up one song of a project by its {@code project_songs} id.
+     *
+     * @throws org.springframework.web.server.ResponseStatusException 404 when there is no such row
+     */
+    ProjectSongRef findProjectSong(long projectSongId);
+}

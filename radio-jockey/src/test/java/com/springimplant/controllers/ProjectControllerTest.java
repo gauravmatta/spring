@@ -1,0 +1,126 @@
+package com.springimplant.controllers;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.OffsetDateTime;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.springimplant.dtos.ProjectResponse;
+import com.springimplant.dtos.ProjectSongResponse;
+import com.springimplant.service.ProjectService;
+
+@WebMvcTest(ProjectController.class)
+class ProjectControllerTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockitoBean
+    private ProjectService projectService;
+
+    @Test
+    void createReturnsCreatedProject() throws Exception {
+        when(projectService.create("Morning Show", "Weekday 7am"))
+                .thenReturn(new ProjectResponse(1, "Morning Show", "Weekday 7am", OffsetDateTime.now()));
+
+        mockMvc.perform(post("/api/projects").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Morning Show\",\"description\":\"Weekday 7am\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(1))
+                .andExpect(jsonPath("$.name").value("Morning Show"));
+    }
+
+    @Test
+    void createWithBlankNameIsBadRequest() throws Exception {
+        mockMvc.perform(post("/api/projects").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"  \"}"))
+                .andExpect(status().isBadRequest());
+
+        verify(projectService, never()).create(any(), any());
+    }
+
+    @Test
+    void createWithTooLongNameIsBadRequest() throws Exception {
+        mockMvc.perform(post("/api/projects").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"" + "x".repeat(101) + "\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void createWithDuplicateNameIsConflict() throws Exception {
+        when(projectService.create(any(), any()))
+                .thenThrow(new ResponseStatusException(HttpStatus.CONFLICT, "already exists"));
+
+        mockMvc.perform(post("/api/projects").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Morning Show\"}"))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void listReturnsProjects() throws Exception {
+        when(projectService.findAll()).thenReturn(List.of(
+                new ProjectResponse(2, "B", null, OffsetDateTime.now()),
+                new ProjectResponse(1, "A", "first", OffsetDateTime.now())));
+
+        mockMvc.perform(get("/api/projects"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].name").value("B"));
+    }
+
+    @Test
+    void listSongsReturnsProjectSongs() throws Exception {
+        when(projectService.findSongs(1)).thenReturn(List.of(new ProjectSongResponse(11, 5, "Tum Hi Ho", "Aashiqui 2")));
+
+        mockMvc.perform(get("/api/projects/1/songs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(11))
+                .andExpect(jsonPath("$[0].songId").value(5))
+                .andExpect(jsonPath("$[0].name").value("Tum Hi Ho"))
+                .andExpect(jsonPath("$[0].movie").value("Aashiqui 2"));
+    }
+
+    @Test
+    void listSongsOfMissingProjectIsNotFound() throws Exception {
+        when(projectService.findSongs(9)).thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "missing"));
+
+        mockMvc.perform(get("/api/projects/9/songs")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void addSongsReturnsUpdatedSongs() throws Exception {
+        when(projectService.addSongs(1, List.of(5L, 6L))).thenReturn(List.of(
+                new ProjectSongResponse(11, 5, "Tum Hi Ho", "Aashiqui 2"),
+                new ProjectSongResponse(12, 6, "Kabira", "Yeh Jawaani Hai Deewani")));
+
+        mockMvc.perform(post("/api/projects/1/songs").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"songIds\":[5,6]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2));
+    }
+
+    @Test
+    void addSongsWithEmptyListIsBadRequest() throws Exception {
+        mockMvc.perform(post("/api/projects/1/songs").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"songIds\":[]}"))
+                .andExpect(status().isBadRequest());
+
+        verify(projectService, never()).addSongs(org.mockito.ArgumentMatchers.anyLong(), any());
+    }
+}
