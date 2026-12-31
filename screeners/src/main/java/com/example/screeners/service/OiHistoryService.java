@@ -35,12 +35,12 @@ public class OiHistoryService {
 	 *
 	 * @param key identifies the series: index, expiry and number of strikes
 	 */
-	public List<OiRow> record(String key, OptionChain chain, int step, int strikesEachSide) {
+	public List<OiRow> record(String key, OptionChain chain, int strikeCount) {
 		long now = System.currentTimeMillis();
 		String dayKey = LocalDate.now(IST) + "|" + key;
 		history.keySet().removeIf(k -> !k.startsWith(LocalDate.now(IST) + "|"));
 
-		Snapshot snapshot = OiTrend.snapshot(chain, step, strikesEachSide, now);
+		Snapshot snapshot = OiTrend.snapshot(chain, strikeCount, now);
 		Deque<Snapshot> series = history.computeIfAbsent(dayKey, k -> new ArrayDeque<>());
 		List<Snapshot> copy;
 		synchronized (series) {

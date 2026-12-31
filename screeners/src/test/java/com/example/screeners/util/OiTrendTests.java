@@ -28,20 +28,48 @@ class OiTrendTests {
 	}
 
 	@Test
-	void sumsOnlyTheChosenStrikesAroundTheMoney() {
+	void sumsOnlyTheChosenNumberOfStrikesNearestTheMoney() {
 		OptionChain chain = chain(
-				strike(24_800, leg(10, 1), leg(10, 100)), // two steps below: outside one strike each side
+				strike(24_800, leg(10, 1), leg(10, 100)), // furthest below: outside
 				strike(24_900, leg(10, 2), leg(10, 20)),
 				strike(25_000, leg(10, 3), leg(10, 30)),
 				strike(25_100, leg(10, 4), leg(10, 40)),
-				strike(25_200, leg(10, 5), leg(10, 200))); // two steps above: outside
+				strike(25_200, leg(10, 5), leg(10, 200))); // furthest above: outside
 
-		Snapshot s = OiTrend.snapshot(chain, 100, 1, 1_000L);
+		Snapshot s = OiTrend.snapshot(chain, 3, 1_000L);
 
 		assertThat(s.callChangeOi()).isEqualTo(2 + 3 + 4);
 		assertThat(s.putChangeOi()).isEqualTo(20 + 30 + 40);
 		assertThat(s.ltp()).isEqualTo(25_010);
 		assertThat(s.timeMillis()).isEqualTo(1_000L);
+	}
+
+	@Test
+	void strikeCountIsExactEvenWhenTheChainIsWider() {
+		// Five strikes listed; asking for two takes the two nearest 25,010, not a window of two steps.
+		OptionChain chain = chain(
+				strike(24_800, leg(0, 0), leg(0, 0)),
+				strike(24_900, leg(0, 0), leg(0, 0)),
+				strike(25_000, leg(0, 0), leg(0, 0)),
+				strike(25_100, leg(0, 0), leg(0, 0)),
+				strike(25_200, leg(0, 0), leg(0, 0)));
+
+		assertThat(OiTrend.strikesInWindow(chain, 2)).containsExactly(25_000, 25_100);
+		assertThat(OiTrend.strikesInWindow(chain, 5)).hasSize(5);
+		assertThat(OiTrend.strikesInWindow(chain, 9)).hasSize(5); // capped at what the chain lists
+	}
+
+	@Test
+	void countPicksTheNearestStrikesAndTiesGoLower() {
+		OptionChain chain = new OptionChain("NIFTY", "x", 25_050, "t", List.of(), List.of(
+				strike(24_900, leg(0, 0), leg(0, 0)),
+				strike(25_000, leg(0, 0), leg(0, 0)),
+				strike(25_100, leg(0, 0), leg(0, 0)),
+				strike(25_200, leg(0, 0), leg(0, 0))));
+
+		// 25,000 and 25,100 are both 50 away from 25,050; with one strike the lower wins.
+		assertThat(OiTrend.strikesInWindow(chain, 1)).containsExactly(25_000);
+		assertThat(OiTrend.strikesInWindow(chain, 2)).containsExactly(25_000, 25_100);
 	}
 
 	@Test
@@ -51,7 +79,7 @@ class OiTrendTests {
 				strike(25_000, leg(100, 0), leg(300, 0)),
 				strike(25_100, leg(700, 0), leg(200, 0)));
 
-		Snapshot s = OiTrend.snapshot(chain, 100, 5, 0);
+		Snapshot s = OiTrend.snapshot(chain, 5, 0);
 
 		assertThat(s.support()).isEqualTo(24_900);
 		assertThat(s.resistance()).isEqualTo(25_100);
@@ -59,7 +87,7 @@ class OiTrendTests {
 
 	@Test
 	void noSupportOrResistanceWhenNothingIsOpen() {
-		Snapshot s = OiTrend.snapshot(chain(strike(25_000, leg(0, 0), leg(0, 0))), 100, 5, 0);
+		Snapshot s = OiTrend.snapshot(chain(strike(25_000, leg(0, 0), leg(0, 0))), 5, 0);
 
 		assertThat(s.support()).isNull();
 		assertThat(s.resistance()).isNull();
@@ -67,7 +95,7 @@ class OiTrendTests {
 
 	@Test
 	void missingLegsAreSkipped() {
-		Snapshot s = OiTrend.snapshot(chain(strike(25_000, null, leg(5, 7))), 100, 5, 0);
+		Snapshot s = OiTrend.snapshot(chain(strike(25_000, null, leg(5, 7))), 5, 0);
 
 		assertThat(s.callChangeOi()).isZero();
 		assertThat(s.putChangeOi()).isEqualTo(7);

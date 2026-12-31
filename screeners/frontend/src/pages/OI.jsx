@@ -204,7 +204,7 @@ export default function OI() {
           <div className="oi-result-head">
             <RefreshSelect value={refreshMin} onChange={setRefreshMin} />
             <p className="muted small-text">
-              {indexLabel} · expiry {query.expiry || table?.expiry} · {query.strikes} strikes each side of the money
+              {indexLabel} · expiry {query.expiry || table?.expiry} · {query.strikes} strikes nearest the money
               {table && (
                 <>
                   {' '}
@@ -220,6 +220,22 @@ export default function OI() {
 
           {table && rows.length === 0 && (
             <p className="muted">No open interest recorded yet for these strikes.</p>
+          )}
+
+          {table && table.strikePrices.length > 0 && (
+            <div className="oi-strikes">
+              <span className="oi-strikes-label">
+                OI is calculated over these {table.strikePrices.length} strikes (call and put at each), nearest the
+                money
+              </span>
+              <div className="oi-strike-chips">
+                {table.strikePrices.map((s) => (
+                  <span key={s} className={s === table.atmStrike ? 'oi-strike-chip atm' : 'oi-strike-chip'}>
+                    {fmtInt(s)}
+                  </span>
+                ))}
+              </div>
+            </div>
           )}
 
           {table && rows.length > 0 && (

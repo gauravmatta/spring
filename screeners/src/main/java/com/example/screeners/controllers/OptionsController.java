@@ -28,8 +28,9 @@ import com.example.screeners.dtos.OptionChain;
 import com.example.screeners.dtos.OptionLeg;
 import com.example.screeners.dtos.OptionSide;
 import com.example.screeners.dtos.OptionStrike;
-import com.example.screeners.util.BullishPatternFilter;
 import com.example.screeners.dtos.OiRow;
+import com.example.screeners.util.BullishPatternFilter;
+import com.example.screeners.util.OiTrend;
 import com.example.screeners.service.BseOptionService;
 import com.example.screeners.service.OiHistoryService;
 import com.example.screeners.service.IndexQuoteService;
@@ -228,15 +229,16 @@ public class OptionsController {
 	}
 
 	/** The OI table for an index: one row per recorded snapshot, oldest first, with the chain's own timestamp. */
-	public record OiTable(String index, String expiry, int strikes, double ltp, String asOf, List<OiRow> rows) {
+	public record OiTable(String index, String expiry, int strikes, double ltp, String asOf, int atmStrike,
+			List<Integer> strikePrices, List<OiRow> rows) {
 	}
 
 	/**
 	 * How open interest is changing around the money. Each call records a snapshot of the change in call and put
-	 * open interest over {@code strikes} strikes either side of the at-the-money strike, and returns the day's
-	 * snapshots as rows. Poll it to build the trend: the exchanges publish only the current numbers.
+	 * open interest over the {@code strikes} strikes nearest the index level, and returns the day's snapshots as
+	 * rows. Poll it to build the trend: the exchanges publish only the current numbers.
 	 *
-	 * @param strikes strikes counted on each side of the money
+	 * @param strikes how many strikes to sum over, chosen nearest the money
 	 * @param expiry  expiry as {@code /{index}/expiries} lists it; omitted for the nearest
 	 */
 	@GetMapping(APIConstants.OPTIONS_INDEX_OI)
@@ -259,9 +261,10 @@ public class OptionsController {
 				throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No option chain for " + index);
 			}
 			String key = index.toLowerCase() + "|" + chain.expiry() + "|" + strikes;
-			List<OiRow> rows = oiHistory.record(key, chain, meta.strikeStep(), strikes);
+			List<OiRow> rows = oiHistory.record(key, chain, strikes);
 			return new OiTable(index.toLowerCase(), chain.expiry(), strikes, chain.underlyingValue(),
-					chain.timestamp(), rows);
+					chain.timestamp(), OiTrend.atmStrike(chain, meta.strikeStep()),
+					OiTrend.strikesInWindow(chain, strikes), rows);
 		}
 		catch (IOException | RuntimeException e) {
 			if (e instanceof ResponseStatusException status) {

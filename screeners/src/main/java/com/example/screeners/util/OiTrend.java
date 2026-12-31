@@ -1,7 +1,10 @@
 package com.example.screeners.util;
 
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import com.example.screeners.dtos.OiRow;
 import com.example.screeners.dtos.OptionChain;
@@ -9,7 +12,7 @@ import com.example.screeners.dtos.OptionStrike;
 
 /**
  * Builds the open-interest trend table. Each snapshot sums the exchange's change in open interest (against the
- * previous trading day) over the strikes around the money; the table is those snapshots over time.
+ * previous trading day) over the chosen number of strikes nearest the money; the table is those snapshots over time.
  */
 public final class OiTrend {
 
@@ -28,15 +31,9 @@ public final class OiTrend {
 		}
 	}
 
-	/**
-	 * Snapshot of the {@code strikesEachSide} strikes below and above the at-the-money strike, which is the strike
-	 * nearest the index level.
-	 *
-	 * @param step strike spacing of the index, used to find the at-the-money strike
-	 */
-	public static Snapshot snapshot(OptionChain chain, int step, int strikesEachSide, long nowMillis) {
-		int atm = (int) (Math.round(chain.underlyingValue() / step) * step);
-		long reach = (long) strikesEachSide * step;
+	/** Snapshot over the {@code strikeCount} strikes nearest the index level; see {@link #strikesInWindow}. */
+	public static Snapshot snapshot(OptionChain chain, int strikeCount, long nowMillis) {
+		Set<Integer> window = new HashSet<>(strikesInWindow(chain, strikeCount));
 
 		long callChange = 0;
 		long putChange = 0;
@@ -45,7 +42,7 @@ public final class OiTrend {
 		Integer resistance = null;
 		Integer support = null;
 		for (OptionStrike s : chain.strikes()) {
-			if (Math.abs((long) s.strike() - atm) > reach) {
+			if (!window.contains(s.strike())) {
 				continue;
 			}
 			if (s.call() != null) {
@@ -64,6 +61,25 @@ public final class OiTrend {
 			}
 		}
 		return new Snapshot(nowMillis, chain.underlyingValue(), callChange, putChange, support, resistance);
+	}
+
+	/** The strike nearest the index level. */
+	public static int atmStrike(OptionChain chain, int step) {
+		return (int) (Math.round(chain.underlyingValue() / step) * step);
+	}
+
+	/**
+	 * The strikes {@link #snapshot} sums over, ascending: exactly {@code strikeCount} of them (fewer only if the
+	 * chain lists fewer), the ones nearest the index level. When two are equally near, the lower one is taken.
+	 */
+	public static List<Integer> strikesInWindow(OptionChain chain, int strikeCount) {
+		double level = chain.underlyingValue();
+		return chain.strikes().stream()
+				.map(OptionStrike::strike)
+				.sorted(Comparator.<Integer>comparingDouble(s -> Math.abs(s - level)).thenComparingInt(s -> s))
+				.limit(strikeCount)
+				.sorted()
+				.toList();
 	}
 
 	/** Table rows for snapshots given oldest first; the derived columns compare each row with the one before. */
