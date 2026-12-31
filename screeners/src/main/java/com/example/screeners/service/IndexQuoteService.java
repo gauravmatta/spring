@@ -20,8 +20,11 @@ import com.example.screeners.util.BuyableNowFilter;
  */
 public interface IndexQuoteService {
 
-	/** @param nseSymbol NSE option-chain symbol, or null when NSE has no option chain for the index (Sensex) */
-	record Index(String yahooSymbol, int strikeStep, String nseSymbol) {
+	/**
+	 * @param nseSymbol    NSE option-chain symbol, or null when NSE has no option chain for the index (Sensex)
+	 * @param bseScripCode BSE underlying code of the index's options (Sensex is 1), or null when it has none
+	 */
+	record Index(String yahooSymbol, int strikeStep, String nseSymbol, Integer bseScripCode) {
 	}
 
 	/** Patterns on Nifty's own chart that rule out one side of the option chain. */
@@ -65,9 +68,9 @@ public interface IndexQuoteService {
 	}
 
 	Map<String, Index> INDICES = Map.of(
-			"nifty", new Index("^NSEI", 50, "NIFTY"),
-			"banknifty", new Index("^NSEBANK", 100, "BANKNIFTY"),
-			"sensex", new Index("^BSESN", 100, null));
+			"nifty", new Index("^NSEI", 50, "NIFTY", null),
+			"banknifty", new Index("^NSEBANK", 100, "BANKNIFTY", null),
+			"sensex", new Index("^BSESN", 100, null, 1));
 
 	Quote getQuote(String yahooSymbol) throws IOException;
 
@@ -127,6 +130,13 @@ public interface IndexQuoteService {
 	 * @param nseSymbol NSE index symbol, e.g. {@code NIFTY} or {@code BANKNIFTY}
 	 */
 	OptionChain getIndexOptionChain(String nseSymbol, String expiry) throws IOException;
+
+	/**
+	 * Option expiry dates NSE lists for an index, nearest first.
+	 *
+	 * @param nseSymbol NSE index symbol, e.g. {@code NIFTY} or {@code BANKNIFTY}
+	 */
+	List<String> getIndexExpiryDates(String nseSymbol) throws IOException;
 
 	/**
 	 * All Nifty option listings (every strike, calls and puts) for one expiry.

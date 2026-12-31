@@ -579,3 +579,105 @@ tr.atm {
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* ---- OI page ---- */
+
+.oi-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 16px;
+  padding: 16px;
+  background: #fff;
+  border-radius: 8px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+.oi-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #3b4652;
+}
+
+.oi-field input,
+.oi-field select {
+  min-width: 160px;
+  padding: 6px 8px;
+  font-size: 0.95rem;
+  border: 1px solid #b8c0ca;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.oi-form button {
+  padding: 7px 18px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  border: none;
+  border-radius: 6px;
+  background: #1c2530;
+  color: #fff;
+  cursor: pointer;
+}
+
+.oi-form button:hover:not(:disabled) {
+  background: #2e3d4f;
+}
+
+.oi-form button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.oi-result {
+  margin-top: 16px;
+}
+
+.oi-result-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+}
+
+.oi-result-head .toolbar {
+  margin-bottom: 0;
+}
+
+.oi-table td.oi-arrow {
+  font-size: 0.9rem;
+}
+
+.oi-arrow.up {
+  color: #1e8e3e;
+}
+
+.oi-arrow.down {
+  color: #c0392b;
+}
+
+.oi-view {
+  display: inline-block;
+  padding: 1px 10px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.oi-view.bullish {
+  background: #e6f4ea;
+  color: #1e8e3e;
+}
+
+.oi-view.bearish {
+  background: #fdecea;
+  color: #c0392b;
+}
+
+.oi-view.neutral {
+  background: #eef1f4;
+  color: #6b7785;
+}

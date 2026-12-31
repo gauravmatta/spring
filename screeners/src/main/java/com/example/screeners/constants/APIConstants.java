@@ -12,6 +12,8 @@ public final class APIConstants {
 	public static final String OPTIONS_BY_INDEX = "/{index}";
 	public static final String OPTIONS_INDEX_CHART = "/{index}/chart";
 	public static final String OPTIONS_INDEX_CONTRACTS = "/{index}/contracts";
+	public static final String OPTIONS_INDEX_EXPIRIES = "/{index}/expiries";
+	public static final String OPTIONS_INDEX_OI = "/{index}/oi";
 	public static final String OPTIONS_NIFTY_BEST = "/nifty/best";
 	public static final String OPTIONS_NIFTY_ASCENDING_CONTINUOUS = "/nifty/strikes/{strike}/ascending-continuous";
 	public static final String OPTIONS_NIFTY_CHAIN = "/nifty/chain";
@@ -31,4 +33,13 @@ public final class APIConstants {
 	public static final String NSE_CONTRACT_INFO = "/api/option-chain-contract-info?symbol={symbol}";
 	public static final String NSE_OPTION_CHAIN = "/api/option-chain-v3?type=Indices&symbol={symbol}&expiry={expiry}";
 	public static final String NSE_CHART_DATA = "/api/chart-databyindex?index={id}";
+
+	// ---- BSE India ----
+
+	public static final String BSE_BASE_URL = "https://api.bseindia.com";
+	public static final String BSE_REFERER = "https://www.bseindia.com/";
+	/** Expiry dates (and strikes) of an index's options; {@code scripCd} 1 is Sensex. */
+	public static final String BSE_EXPIRY = "/BseIndiaAPI/api/ddlExpiry_IV/w?ProductType=IO&scrip_cd={scripCd}&strprice=0";
+	/** Every strike of one expiry; {@code expiry} must be written {@code 31 Dec 2026}. */
+	public static final String BSE_OPTION_CHAIN = "/BseIndiaAPI/api/DerivOptionChain_IV/w?Expiry={expiry}&scrip_cd={scripCd}&strprice=0";
 }

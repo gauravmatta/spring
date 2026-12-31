@@ -29,6 +29,9 @@ import com.example.screeners.dtos.OptionLeg;
 import com.example.screeners.dtos.OptionSide;
 import com.example.screeners.dtos.OptionStrike;
 import com.example.screeners.util.BullishPatternFilter;
+import com.example.screeners.dtos.OiRow;
+import com.example.screeners.service.BseOptionService;
+import com.example.screeners.service.OiHistoryService;
 import com.example.screeners.service.IndexQuoteService;
 import com.example.screeners.service.IndexQuoteService.TrendPattern;
 import org.springframework.http.HttpStatus;
@@ -76,10 +79,17 @@ public class OptionsController {
 	public record IndexContracts(String index, String expiry, List<Contract> contracts) {
 	}
 
-	private final IndexQuoteService quotes;
+	/** Most strikes either side of the money the OI table accepts; matches the form's upper limit. */
+	private static final int MAX_OI_STRIKES = 200;
 
-	public OptionsController(IndexQuoteService quotes) {
+	private final IndexQuoteService quotes;
+	private final BseOptionService bse;
+	private final OiHistoryService oiHistory;
+
+	public OptionsController(IndexQuoteService quotes, BseOptionService bse, OiHistoryService oiHistory) {
 		this.quotes = quotes;
+		this.bse = bse;
+		this.oiHistory = oiHistory;
 	}
 
 	@GetMapping(APIConstants.OPTIONS_BY_INDEX)
@@ -191,6 +201,75 @@ public class OptionsController {
 		catch (IOException | RuntimeException e) {
 			throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
 					"Could not fetch " + meta.nseSymbol() + " option contracts from NSE: " + e.getMessage(), e);
+		}
+	}
+
+	/**
+	 * Option expiry dates of an index, nearest first, as {@code 31-Dec-2026}. Nifty and Bank Nifty come from NSE;
+	 * Sensex options are listed on BSE, so its dates come from there.
+	 */
+	@GetMapping(APIConstants.OPTIONS_INDEX_EXPIRIES)
+	public List<String> expiries(@PathVariable String index) {
+		IndexQuoteService.Index meta = findIndex(index);
+		try {
+			if (meta.nseSymbol() != null) {
+				return quotes.getIndexExpiryDates(meta.nseSymbol());
+			}
+			if (meta.bseScripCode() != null) {
+				return bse.getExpiryDates(meta.bseScripCode());
+			}
+			return List.of();
+		}
+		catch (IOException | RuntimeException e) {
+			String exchange = meta.nseSymbol() != null ? "NSE" : "BSE";
+			throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+					"Could not fetch " + index + " expiry dates from " + exchange + ": " + e.getMessage(), e);
+		}
+	}
+
+	/** The OI table for an index: one row per recorded snapshot, oldest first, with the chain's own timestamp. */
+	public record OiTable(String index, String expiry, int strikes, double ltp, String asOf, List<OiRow> rows) {
+	}
+
+	/**
+	 * How open interest is changing around the money. Each call records a snapshot of the change in call and put
+	 * open interest over {@code strikes} strikes either side of the at-the-money strike, and returns the day's
+	 * snapshots as rows. Poll it to build the trend: the exchanges publish only the current numbers.
+	 *
+	 * @param strikes strikes counted on each side of the money
+	 * @param expiry  expiry as {@code /{index}/expiries} lists it; omitted for the nearest
+	 */
+	@GetMapping(APIConstants.OPTIONS_INDEX_OI)
+	public OiTable oi(@PathVariable String index, @RequestParam int strikes,
+			@RequestParam(required = false) String expiry) {
+		if (strikes < 1 || strikes > MAX_OI_STRIKES) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+					"strikes must be between 1 and " + MAX_OI_STRIKES);
+		}
+		IndexQuoteService.Index meta = findIndex(index);
+		try {
+			OptionChain chain;
+			if (meta.nseSymbol() != null) {
+				chain = quotes.getIndexOptionChain(meta.nseSymbol(), expiry);
+			}
+			else if (meta.bseScripCode() != null) {
+				chain = bse.getOptionChain(meta.bseScripCode(), expiry);
+			}
+			else {
+				throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No option chain for " + index);
+			}
+			String key = index.toLowerCase() + "|" + chain.expiry() + "|" + strikes;
+			List<OiRow> rows = oiHistory.record(key, chain, meta.strikeStep(), strikes);
+			return new OiTable(index.toLowerCase(), chain.expiry(), strikes, chain.underlyingValue(),
+					chain.timestamp(), rows);
+		}
+		catch (IOException | RuntimeException e) {
+			if (e instanceof ResponseStatusException status) {
+				throw status;
+			}
+			String exchange = meta.nseSymbol() != null ? "NSE" : "BSE";
+			throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+					"Could not fetch " + index + " open interest from " + exchange + ": " + e.getMessage(), e);
 		}
 	}
 

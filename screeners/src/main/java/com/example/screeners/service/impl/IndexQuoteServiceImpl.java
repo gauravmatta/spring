@@ -348,6 +348,33 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 	}
 
 	@Override
+	public List<String> getIndexExpiryDates(String nseSymbol) throws IOException {
+		try {
+			warmUpNse();
+			NseContractInfo info = nseGet(NseContractInfo.class, APIConstants.NSE_CONTRACT_INFO, nseSymbol);
+			if (info == null || info.expiryDates() == null) {
+				throw new IOException("NSE returned no expiry dates for " + nseSymbol);
+			}
+			return info.expiryDates().stream().map(String::trim).toList();
+		}
+		catch (RestClientException e) {
+			// NSE session cookies expire; refresh them once and retry.
+			nseWarmedUp = false;
+			try {
+				warmUpNse();
+				NseContractInfo info = nseGet(NseContractInfo.class, APIConstants.NSE_CONTRACT_INFO, nseSymbol);
+				if (info == null || info.expiryDates() == null) {
+					throw new IOException("NSE returned no expiry dates for " + nseSymbol);
+				}
+				return info.expiryDates().stream().map(String::trim).toList();
+			}
+			catch (RestClientException retryFailure) {
+				throw new IOException("NSE request failed: " + retryFailure.getMessage(), retryFailure);
+			}
+		}
+	}
+
+	@Override
 	public OptionChain bestNiftyStrike(String expiry, int timeframeMinutes, Set<TrendPattern> patterns,
 			boolean requireTriangle) throws IOException {
 		OptionChain chain = getNiftyOptionChain(expiry);
