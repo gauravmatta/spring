@@ -5,6 +5,7 @@ import static com.example.screeners.constants.AppConstants.LAST_ENTRY_CUTOFF_MIN
 import static com.example.screeners.constants.AppConstants.MAX_BREAKOUT_CANDLES;
 import static com.example.screeners.constants.AppConstants.MAX_LAST_ENTRY_CUTOFF_MIN;
 import static com.example.screeners.constants.AppConstants.STRIKES_EACH_SIDE;
+import static com.example.screeners.constants.AppConstants.TICK_CANDLE_SECONDS;
 import static com.example.screeners.constants.AppConstants.TIMEFRAMES;
 
 import java.io.IOException;
@@ -65,11 +66,19 @@ public class OptionsController {
 	 * Intraday candles of an index or one of its option contracts, oldest first; the last one is still forming.
 	 * {@code closes} repeats each candle's close for charts that only need a price series.
 	 */
-	public record IndexChart(String index, String symbol, String contract, int timeframe, List<Candle> candles,
-			List<Double> closes) {
+	public record IndexChart(String index, String symbol, String contract, int timeframe, int seconds,
+			List<Candle> candles, List<Double> closes) {
 
+		/** Candles of {@code timeframe} minutes; {@code seconds} is 0. */
 		static IndexChart of(String index, String symbol, String contract, int timeframe, List<Candle> candles) {
-			return new IndexChart(index, symbol, contract, timeframe, candles,
+			return new IndexChart(index, symbol, contract, timeframe, 0, candles,
+					candles.stream().map(Candle::close).toList());
+		}
+
+		/** Candles of {@code seconds} seconds; {@code timeframe} is 0. */
+		static IndexChart ofSeconds(String index, String symbol, String contract, int seconds,
+				List<Candle> candles) {
+			return new IndexChart(index, symbol, contract, 0, seconds, candles,
 					candles.stream().map(Candle::close).toList());
 		}
 	}
@@ -133,12 +142,25 @@ public class OptionsController {
 	 *
 	 * @param timeframe candle size in minutes: 1, 5, 15 or 30
 	 * @param contract  identifier from {@code /{index}/contracts}; omitted charts the index itself
+	 * @param seconds   candle size in seconds (10), instead of {@code timeframe}. Only for an option contract: its
+	 *                  premium ticks arrive about every 10 seconds, while the index's candles are never finer
+	 *                  than a minute.
 	 */
 	@GetMapping(APIConstants.OPTIONS_INDEX_CHART)
 	public IndexChart indexChart(@PathVariable String index, @RequestParam(defaultValue = "5") int timeframe,
-			@RequestParam(required = false) String contract) {
+			@RequestParam(required = false) String contract, @RequestParam(defaultValue = "0") int seconds) {
 		IndexQuoteService.Index meta = findIndex(index);
-		if (!TIMEFRAMES.contains(timeframe)) {
+		if (seconds != 0) {
+			if (contract == null || contract.isBlank()) {
+				throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+						"seconds candles are only available for an option contract");
+			}
+			if (!TICK_CANDLE_SECONDS.contains(seconds)) {
+				throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+						"seconds must be one of " + new TreeSet<>(TICK_CANDLE_SECONDS));
+			}
+		}
+		else if (!TIMEFRAMES.contains(timeframe)) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
 					"timeframe must be one of " + new TreeSet<>(TIMEFRAMES) + " minutes");
 		}
@@ -161,6 +183,10 @@ public class OptionsController {
 							.anyMatch(l -> l != null && contract.equals(l.identifier()));
 			if (!listed) {
 				throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown contract for " + key + ": " + contract);
+			}
+			if (seconds != 0) {
+				return IndexChart.ofSeconds(key, meta.yahooSymbol(), contract, seconds,
+						quotes.getOptionIntradayCandlesBySeconds(contract, seconds));
 			}
 			return IndexChart.of(key, meta.yahooSymbol(), contract, timeframe,
 					quotes.getOptionIntradayCandles(contract, timeframe));

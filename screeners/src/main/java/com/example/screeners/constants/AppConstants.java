@@ -17,6 +17,11 @@ public final class AppConstants {
 	public static final int STRIKES_EACH_SIDE = 5;
 	/** Candle sizes, in minutes, that the pattern check accepts; these match the frontend dropdown. */
 	public static final Set<Integer> TIMEFRAMES = Set.of(1, 5, 15, 30);
+	/**
+	 * Candle sizes, in seconds, for option contracts only. They are built from NSE's premium ticks, which arrive about
+	 * every 10 seconds; Yahoo's index candles are never finer than a minute.
+	 */
+	public static final Set<Integer> TICK_CANDLE_SECONDS = Set.of(10);
 
 	// ---- Index quote service ----
 

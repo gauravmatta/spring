@@ -27,6 +27,34 @@ class TicksToCandlesTests {
 		return LocalDateTime.of(2026, 12, 29, 9, 15).atZone(ZoneId.of("Asia/Kolkata")).toEpochSecond() + minute * 60;
 	}
 
+	/** A tick {@code sec} seconds after the 09:15 open. */
+	private static List<Double> tickAt(long sec, double price) {
+		return List.of((double) (OPEN + sec * 1_000L), price);
+	}
+
+	@Test
+	void tenSecondCandlesGroupTicksBySecondsFromTheOpen() {
+		List<List<Double>> ticks = List.of(tickAt(0, 10), tickAt(4, 14), tickAt(9, 8), // 0..9 s
+				tickAt(10, 11), // 10..19 s, a single tick
+				tickAt(31, 13), tickAt(38, 12)); // 30..39 s; nothing in 20..29 s
+		List<Candle> candles = IndexQuoteServiceImpl.ticksToSecondCandles(ticks, 10);
+		assertEquals(List.of(new Candle(start(0), 10, 14, 8, 8),
+				new Candle(start(0) + 10, 11, 11, 11, 11),
+				new Candle(start(0) + 30, 13, 13, 12, 12)), candles);
+	}
+
+	@Test
+	void tenSecondCandlesMatchMinuteCandlesOnTheSameTicks() {
+		List<List<Double>> ticks = List.of(tickAt(0, 10), tickAt(20, 14), tickAt(59, 8), tickAt(61, 12));
+		// Whatever the 10-second candles do, they must add up to the minute candle they sit inside.
+		List<Candle> minute = IndexQuoteServiceImpl.ticksToCandles(ticks, 1);
+		List<Candle> tens = IndexQuoteServiceImpl.ticksToSecondCandles(ticks, 10);
+		assertEquals(minute.get(0).open(), tens.get(0).open());
+		assertEquals(minute.get(0).high(), tens.stream().filter(c -> c.time() < start(1)).mapToDouble(Candle::high).max().getAsDouble());
+		assertEquals(minute.get(0).low(), tens.stream().filter(c -> c.time() < start(1)).mapToDouble(Candle::low).min().getAsDouble());
+		assertEquals(minute.get(0).close(), tens.stream().filter(c -> c.time() < start(1)).reduce((a, b) -> b).get().close());
+	}
+
 	@Test
 	void groupsTicksIntoOhlcPerBucket() {
 		List<List<Double>> ticks = List.of(tick(0, 10), tick(1, 14), tick(2, 8), tick(4, 12), // bucket 0..4
