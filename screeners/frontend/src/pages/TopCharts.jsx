@@ -14,8 +14,10 @@ import {
   zoneStatusFor,
 } from '../utils/buyingZones.js'
 
-/** Candle sizes the backend accepts; the dropdown sets both the refresh interval and the candle size. */
+/** Candle sizes the backend accepts. The dropdown sets the candle size; the chart itself refreshes every second. */
 const TIMEFRAME_OPTIONS_MIN = [1, 5, 15, 30]
+/** How often the chart reloads, so a forming candle moves live. */
+const CHART_REFRESH_MS = 1000
 
 const INDICES = [
   { key: 'nifty', title: 'Nifty' },
@@ -165,7 +167,11 @@ export default function TopCharts() {
     setData(null)
     setError(null)
 
-    const load = () =>
+    // One request at a time: with a 1-second timer a slow response must not pile up behind the next one.
+    let inFlight = false
+    const load = () => {
+      if (inFlight) return
+      inFlight = true
       fetch(`/api/options/${indexKey}/chart?${params}`, { signal: controller.signal })
         .then((res) => {
           if (!res.ok) throw new Error(`HTTP ${res.status}`)
@@ -178,9 +184,13 @@ export default function TopCharts() {
         .catch((err) => {
           if (err.name !== 'AbortError') setError(err.message)
         })
+        .finally(() => {
+          inFlight = false
+        })
+    }
 
     load()
-    const timer = setInterval(load, timeframe * 60 * 1000)
+    const timer = setInterval(load, CHART_REFRESH_MS)
     return () => {
       controller.abort()
       clearInterval(timer)
@@ -325,7 +335,7 @@ export default function TopCharts() {
 
   return (
     <main className="page">
-      <RefreshSelect value={timeframe} onChange={setTimeframe} options={TIMEFRAME_OPTIONS_MIN} />
+      <RefreshSelect value={timeframe} onChange={setTimeframe} options={TIMEFRAME_OPTIONS_MIN} label="Candle size" />
       <h1 className="page-title">Charts</h1>
 
       <section className="column chart-card">

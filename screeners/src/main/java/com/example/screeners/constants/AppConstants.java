@@ -24,6 +24,8 @@ public final class AppConstants {
 	public static final Duration CHAIN_TTL = Duration.ofSeconds(30);
 	/** Short enough that each new bar is picked up; the frontend refreshes at most once a minute. */
 	public static final Duration INTRADAY_TTL = Duration.ofSeconds(30);
+	/** Candle charts poll every second, so their source data is cached only briefly. */
+	public static final Duration LIVE_CANDLE_TTL = Duration.ofSeconds(1);
 	/**
 	 * Candle sizes (minutes) Yahoo serves, with the history range fetched for each. 1-minute data is
 	 * only available for a few days, so one session is used; longer candles need about a month to

@@ -5,6 +5,7 @@ import static com.example.screeners.constants.AppConstants.BULL_CHECK_STRIKES_EA
 import static com.example.screeners.constants.AppConstants.BUYABLE_MAX_PICKS;
 import static com.example.screeners.constants.AppConstants.CHAIN_TTL;
 import static com.example.screeners.constants.AppConstants.INTRADAY_TTL;
+import static com.example.screeners.constants.AppConstants.LIVE_CANDLE_TTL;
 import static com.example.screeners.constants.AppConstants.IST;
 import static com.example.screeners.constants.AppConstants.QUOTE_TTL;
 import static com.example.screeners.constants.AppConstants.YAHOO_RANGES;
@@ -252,7 +253,7 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 		}
 		String cacheKey = yahooSymbol + "|" + timeframeMinutes;
 		Cached<List<Candle>> cached = candleCache.get(cacheKey);
-		if (cached != null && cached.isFresh(INTRADAY_TTL)) {
+		if (cached != null && cached.isFresh(LIVE_CANDLE_TTL)) {
 			return cached.value();
 		}
 
@@ -304,7 +305,7 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 			throw new IllegalArgumentException("Unsupported timeframe " + timeframeMinutes
 					+ " minutes; supported: " + new TreeSet<>(YAHOO_RANGES.keySet()));
 		}
-		return ticksToCandles(getOptionTicks(identifier.trim()), timeframeMinutes);
+		return ticksToCandles(getOptionTicks(identifier.trim(), LIVE_CANDLE_TTL), timeframeMinutes);
 	}
 
 	/** NSE's session opens at 09:15 IST; candle buckets are counted from then, as Yahoo's are. */
@@ -634,8 +635,13 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 
 	/** Raw intraday ticks for one contract from NSE, cached briefly and shared by all timeframes. */
 	private List<List<Double>> getOptionTicks(String identifier) throws IOException {
+		return getOptionTicks(identifier, INTRADAY_TTL);
+	}
+
+	/** As {@link #getOptionTicks(String)}, with the cache kept for {@code ttl}. */
+	private List<List<Double>> getOptionTicks(String identifier, java.time.Duration ttl) throws IOException {
 		Cached<List<List<Double>>> cached = optionTickCache.get(identifier);
-		if (cached != null && cached.isFresh(INTRADAY_TTL)) {
+		if (cached != null && cached.isFresh(ttl)) {
 			return cached.value();
 		}
 

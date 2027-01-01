@@ -274,7 +274,11 @@ export default function OI() {
                           : `${fmtInt(r.support ?? 0)} / ${fmtInt(r.resistance ?? 0)}`}
                       </td>
                       <td>
-                        <span className={`oi-view ${r.view.toLowerCase()}`}>{r.view}</span>
+                        {r.view ? (
+                          <span className={`oi-view ${r.view.toLowerCase()}`}>{r.view}</span>
+                        ) : (
+                          <span className="muted">—</span>
+                        )}
                       </td>
                     </tr>
                   ))}
