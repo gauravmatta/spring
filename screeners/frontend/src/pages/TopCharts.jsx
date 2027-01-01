@@ -17,7 +17,7 @@ import {
 /** Candle sizes the backend accepts. The dropdown sets the candle size; the chart itself refreshes every second. */
 const TIMEFRAME_OPTIONS_MIN = [1, 5, 15, 30]
 /** How often the chart reloads, so a forming candle moves live. */
-const CHART_REFRESH_MS = 1000
+const CHART_REFRESH_MS = 500
 
 const INDICES = [
   { key: 'nifty', title: 'Nifty' },
