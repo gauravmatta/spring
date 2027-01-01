@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 import com.example.screeners.dtos.OiRow;
@@ -19,15 +20,25 @@ public final class OiTrend {
 	private OiTrend() {
 	}
 
-	/** The raw numbers of one moment; the derived columns are computed from a run of these. */
+	/**
+	 * The raw numbers of one moment; the derived columns are computed from a run of these.
+	 *
+	 * @param changeAvailable false when the exchange sent no change in open interest for the chosen strikes; the
+	 *                        zeros in {@code callChangeOi} and {@code putChangeOi} then mean "unknown", not "none"
+	 */
 	public record Snapshot(long timeMillis, double ltp, long callChangeOi, long putChangeOi, Integer support,
-			Integer resistance) {
+			Integer resistance, boolean changeAvailable) {
+
+		public Snapshot(long timeMillis, double ltp, long callChangeOi, long putChangeOi, Integer support,
+				Integer resistance) {
+			this(timeMillis, ltp, callChangeOi, putChangeOi, support, resistance, true);
+		}
 
 		/** Whether this carries the same numbers as {@code other}, so recording it again would add nothing. */
 		public boolean sameNumbersAs(Snapshot other) {
 			return other != null && Double.compare(ltp, other.ltp) == 0 && callChangeOi == other.callChangeOi
-					&& putChangeOi == other.putChangeOi && java.util.Objects.equals(support, other.support)
-					&& java.util.Objects.equals(resistance, other.resistance);
+					&& putChangeOi == other.putChangeOi && changeAvailable == other.changeAvailable
+					&& Objects.equals(support, other.support) && Objects.equals(resistance, other.resistance);
 		}
 	}
 
@@ -37,6 +48,7 @@ public final class OiTrend {
 
 		long callChange = 0;
 		long putChange = 0;
+		boolean anyChange = false;
 		long maxCallOi = 0;
 		long maxPutOi = 0;
 		Integer resistance = null;
@@ -47,6 +59,7 @@ public final class OiTrend {
 			}
 			if (s.call() != null) {
 				callChange += s.call().changeInOpenInterest();
+				anyChange |= s.call().changeInOpenInterest() != 0;
 				if (s.call().openInterest() > maxCallOi) {
 					maxCallOi = s.call().openInterest();
 					resistance = s.strike();
@@ -54,13 +67,14 @@ public final class OiTrend {
 			}
 			if (s.put() != null) {
 				putChange += s.put().changeInOpenInterest();
+				anyChange |= s.put().changeInOpenInterest() != 0;
 				if (s.put().openInterest() > maxPutOi) {
 					maxPutOi = s.put().openInterest();
 					support = s.strike();
 				}
 			}
 		}
-		return new Snapshot(nowMillis, chain.underlyingValue(), callChange, putChange, support, resistance);
+		return new Snapshot(nowMillis, chain.underlyingValue(), callChange, putChange, support, resistance, anyChange);
 	}
 
 	/** The strike nearest the index level. */
@@ -82,18 +96,27 @@ public final class OiTrend {
 				.toList();
 	}
 
-	/** Table rows for snapshots given oldest first; the derived columns compare each row with the one before. */
+	/**
+	 * Table rows for snapshots given oldest first; the derived columns compare each row with the one before. A
+	 * snapshot without change data gets empty change columns, and the next one has no direction to compare with.
+	 */
 	public static List<OiRow> rows(List<Snapshot> snapshots) {
 		List<OiRow> rows = new ArrayList<>(snapshots.size());
 		Long previousDiff = null;
 		for (Snapshot s : snapshots) {
+			if (!s.changeAvailable()) {
+				rows.add(new OiRow(s.timeMillis(), s.ltp(), null, null, null, null, null, null, s.support(),
+						s.resistance(), null, false));
+				previousDiff = null;
+				continue;
+			}
 			long diff = s.putChangeOi() - s.callChangeOi();
 			Long directionChange = previousDiff == null ? null : diff - previousDiff;
 			String arrow = directionChange == null ? null
 					: directionChange > 0 ? "UP" : directionChange < 0 ? "DOWN" : "FLAT";
 			Double netPcr = s.callChangeOi() == 0 ? null : (double) s.putChangeOi() / s.callChangeOi();
 			rows.add(new OiRow(s.timeMillis(), s.ltp(), s.callChangeOi(), s.putChangeOi(), diff, directionChange,
-					arrow, netPcr, s.support(), s.resistance(), view(diff)));
+					arrow, netPcr, s.support(), s.resistance(), view(diff), true));
 			previousDiff = diff;
 		}
 		return rows;

@@ -38,7 +38,7 @@ export default function OI() {
   const [form, setForm] = useState(() => ({
     date: todayLocal(),
     index: 'nifty',
-    strikes: '10',
+    strikes: '5',
     expiry: '',
   }))
   const [expiries, setExpiries] = useState([])
@@ -222,6 +222,27 @@ export default function OI() {
             <p className="muted">No open interest recorded yet for these strikes.</p>
           )}
 
+          {table && (
+            <div className="oi-day">
+              <div className="oi-day-item">
+                <span className="oi-day-label">Open</span>
+                <span className="oi-day-value">{table.day.open == null ? '—' : fmtPrice(table.day.open)}</span>
+              </div>
+              <div className="oi-day-item">
+                <span className="oi-day-label">High</span>
+                <span className="oi-day-value up">{table.day.high == null ? '—' : fmtPrice(table.day.high)}</span>
+              </div>
+              <div className="oi-day-item">
+                <span className="oi-day-label">Low</span>
+                <span className="oi-day-value down">{table.day.low == null ? '—' : fmtPrice(table.day.low)}</span>
+              </div>
+              <div className="oi-day-item">
+                <span className="oi-day-label">Last</span>
+                <span className="oi-day-value">{fmtPrice(table.ltp)}</span>
+              </div>
+            </div>
+          )}
+
           {table && table.strikePrices.length > 0 && (
             <div className="oi-strikes">
               <span className="oi-strikes-label">
@@ -236,6 +257,10 @@ export default function OI() {
                 ))}
               </div>
             </div>
+          )}
+
+          {table && rows.length > 0 && !rows[0].changeAvailable && (
+            <p className="oi-nochange">no change data from {table.source}</p>
           )}
 
           {table && rows.length > 0 && (
@@ -274,7 +299,11 @@ export default function OI() {
                           : `${fmtInt(r.support ?? 0)} / ${fmtInt(r.resistance ?? 0)}`}
                       </td>
                       <td>
-                        <span className={`oi-view ${r.view.toLowerCase()}`}>{r.view}</span>
+                        {r.view == null ? (
+                          <span className="muted">—</span>
+                        ) : (
+                          <span className={`oi-view ${r.view.toLowerCase()}`}>{r.view}</span>
+                        )}
                       </td>
                     </tr>
                   ))}

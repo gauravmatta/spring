@@ -132,6 +132,38 @@ class OiTrendTests {
 	}
 
 	@Test
+	void allZeroChangeMeansNoChangeDataNotNoChange() {
+		Snapshot withData = OiTrend.snapshot(chain(strike(25_000, leg(10, 4), leg(10, 0))), 5, 0);
+		Snapshot withoutData = OiTrend.snapshot(chain(strike(25_000, leg(10, 0), leg(10, 0))), 5, 0);
+
+		assertThat(withData.changeAvailable()).isTrue();
+		assertThat(withoutData.changeAvailable()).isFalse();
+	}
+
+	@Test
+	void rowWithoutChangeDataHasEmptyChangeColumnsAndNoDirection() {
+		List<OiRow> rows = OiTrend.rows(List.of(
+				new Snapshot(1, 25_000, 100, 300, 24_900, 25_100, true), // diff +200
+				new Snapshot(2, 25_010, 0, 0, 24_900, 25_100, false), // Sensex-style: no change data
+				new Snapshot(3, 25_020, 100, 400, 24_900, 25_100, true))); // diff +300, nothing to compare with
+
+		OiRow unknown = rows.get(1);
+		assertThat(unknown.changeAvailable()).isFalse();
+		assertThat(unknown.callChangeOi()).isNull();
+		assertThat(unknown.putChangeOi()).isNull();
+		assertThat(unknown.diff()).isNull();
+		assertThat(unknown.arrow()).isNull();
+		assertThat(unknown.netPcr()).isNull();
+		assertThat(unknown.view()).isNull();
+		assertThat(unknown.support()).isEqualTo(24_900); // open interest still shown
+
+		assertThat(rows.get(2).directionChange()).isNull();
+		assertThat(rows.get(2).arrow()).isNull();
+		assertThat(rows.get(2).diff()).isEqualTo(300);
+		assertThat(rows.get(2).view()).isEqualTo("Bullish");
+	}
+
+	@Test
 	void sameNumbersIgnoresTheTimeOnly() {
 		Snapshot a = new Snapshot(1, 25_000, 1, 2, 24_900, 25_100);
 

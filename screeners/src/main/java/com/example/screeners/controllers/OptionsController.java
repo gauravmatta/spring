@@ -57,7 +57,8 @@ public class OptionsController {
 	}
 
 	public record IndexOptions(String index, String symbol, double spot, double change,
-			double changePercent, double dayHigh, double dayLow, int atmStrike, List<Strike> strikes) {
+			double changePercent, double dayOpen, double dayHigh, double dayLow, int atmStrike,
+			List<Strike> strikes) {
 	}
 
 	/**
@@ -124,7 +125,7 @@ public class OptionsController {
 				.toList();
 
 		return new IndexOptions(key, q.symbol(), q.price(), q.change(), q.changePercent(),
-				q.dayHigh(), q.dayLow(), atm, strikes);
+				q.dayOpen(), q.dayHigh(), q.dayLow(), atm, strikes);
 	}
 
 	/**
@@ -230,7 +231,11 @@ public class OptionsController {
 
 	/** The OI table for an index: one row per recorded snapshot, oldest first, with the chain's own timestamp. */
 	public record OiTable(String index, String expiry, int strikes, double ltp, String asOf, int atmStrike,
-			List<Integer> strikePrices, List<OiRow> rows) {
+			String source, Day day, List<Integer> strikePrices, List<OiRow> rows) {
+	}
+
+	/** The index's session so far; null fields when Yahoo could not be reached, so the OI table still loads. */
+	public record Day(Double open, Double high, Double low) {
 	}
 
 	/**
@@ -264,6 +269,7 @@ public class OptionsController {
 			List<OiRow> rows = oiHistory.record(key, chain, strikes);
 			return new OiTable(index.toLowerCase(), chain.expiry(), strikes, chain.underlyingValue(),
 					chain.timestamp(), OiTrend.atmStrike(chain, meta.strikeStep()),
+					meta.nseSymbol() != null ? "NSE" : "BSE", day(meta),
 					OiTrend.strikesInWindow(chain, strikes), rows);
 		}
 		catch (IOException | RuntimeException e) {
@@ -274,6 +280,25 @@ public class OptionsController {
 			throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
 					"Could not fetch " + index + " open interest from " + exchange + ": " + e.getMessage(), e);
 		}
+	}
+
+	/**
+	 * Open, high and low of the index's session from Yahoo. A failed or empty quote is not an error here: the
+	 * OI numbers come from the exchange and are still worth showing, so the day's range is simply left blank.
+	 */
+	private Day day(IndexQuoteService.Index meta) {
+		try {
+			IndexQuoteService.Quote q = quotes.getQuote(meta.yahooSymbol());
+			return new Day(positive(q.dayOpen()), positive(q.dayHigh()), positive(q.dayLow()));
+		}
+		catch (IOException | RuntimeException e) {
+			return new Day(null, null, null);
+		}
+	}
+
+	/** The quote reports 0 for a value Yahoo didn't give. */
+	private static Double positive(double v) {
+		return v > 0 ? v : null;
 	}
 
 	private static void addContract(List<Contract> out, int strike, String side, OptionLeg leg, boolean atm) {
