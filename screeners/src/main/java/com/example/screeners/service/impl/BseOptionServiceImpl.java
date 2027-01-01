@@ -7,6 +7,11 @@ import java.net.CookieManager;
 import java.net.CookiePolicy;
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.util.Locale;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -171,7 +176,22 @@ public class BseOptionServiceImpl implements BseOptionService {
 				.filter(d -> d != null && !d.isBlank())
 				// BSE writes "31 Dec 2026"; NSE and this app use "31-Dec-2026".
 				.map(d -> d.trim().replaceAll("\\s+", "-"))
+				// BSE keeps listing an expiry the day after it lapses, but its chain comes back empty.
+				.filter(BseOptionServiceImpl::notExpired)
 				.toList();
+	}
+
+	private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
+	private static final DateTimeFormatter EXPIRY_FORMAT = DateTimeFormatter.ofPattern("dd-MMM-uuuu", Locale.ENGLISH);
+
+	/** True on the expiry day itself; an unparseable date is kept rather than hidden. */
+	private static boolean notExpired(String expiry) {
+		try {
+			return !LocalDate.parse(expiry, EXPIRY_FORMAT).isBefore(LocalDate.now(IST));
+		}
+		catch (DateTimeParseException e) {
+			return true;
+		}
 	}
 
 	private OptionChain fetchOptionChain(int scripCode, String expiry, List<String> expiryDates) throws IOException {
