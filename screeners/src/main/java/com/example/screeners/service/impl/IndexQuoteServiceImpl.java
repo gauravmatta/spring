@@ -158,6 +158,19 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 
 
 
+	/** The session's open from the day's candle; 0 when Yahoo has none yet. */
+	private static double dayOpen(Result result) {
+		if (result.indicators() == null || result.indicators().quote() == null
+				|| result.indicators().quote().isEmpty()) {
+			return 0;
+		}
+		List<Double> opens = result.indicators().quote().get(0).open();
+		if (opens == null || opens.isEmpty() || opens.get(0) == null) {
+			return 0;
+		}
+		return round2(opens.get(0));
+	}
+
 	@Override
 	public Quote getQuote(String yahooSymbol) throws IOException {
 		Cached<Quote> cached = quoteCache.get(yahooSymbol);
@@ -182,7 +195,9 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 		double change = price - prev;
 		double changePct = prev == 0 ? 0 : change / prev * 100;
 
+		// Yahoo leaves regularMarketOpen empty for indices, so the open comes from the day's candle.
 		Quote quote = new Quote(yahooSymbol, price, round2(change), round2(changePct),
+				dayOpen(body.chart().result().get(0)),
 				orZero(m.regularMarketDayHigh()), orZero(m.regularMarketDayLow()), prev);
 		quoteCache.put(yahooSymbol, new Cached<>(quote, System.nanoTime()));
 		return quote;

@@ -64,7 +64,7 @@ public interface IndexQuoteService {
 	}
 
 	record Quote(String symbol, double price, double change, double changePercent,
-			double dayHigh, double dayLow, double previousClose) {
+			double dayOpen, double dayHigh, double dayLow, double previousClose) {
 	}
 
 	Map<String, Index> INDICES = Map.of(

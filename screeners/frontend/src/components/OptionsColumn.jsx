@@ -48,7 +48,7 @@ export default function OptionsColumn({ indexKey, title, refreshMs }) {
             </span>
           </div>
           <p className="muted small">
-            High {fmt(data.dayHigh)} · Low {fmt(data.dayLow)}
+            {data.dayOpen > 0 && <>Open {fmt(data.dayOpen)} · </>}High {fmt(data.dayHigh)} · Low {fmt(data.dayLow)}
           </p>
           <table>
             <thead>

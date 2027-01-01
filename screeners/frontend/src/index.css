@@ -647,6 +647,46 @@ tr.atm {
   margin-bottom: 0;
 }
 
+.oi-day {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.oi-day-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 120px;
+  padding: 8px 16px;
+  background: #fff;
+  border: 1px solid #d5dbe1;
+  border-radius: 8px;
+}
+
+.oi-day-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #6b7785;
+}
+
+.oi-day-value {
+  font-size: 1.15rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.oi-day-value.up {
+  color: #1e8e3e;
+}
+
+.oi-day-value.down {
+  color: #c0392b;
+}
+
 .oi-strikes {
   margin: 12px 0;
   padding: 10px 14px;
@@ -682,6 +722,12 @@ tr.atm {
   border-color: #e0b100;
   background: #fff7d6;
   font-weight: 700;
+}
+
+.oi-nochange {
+  margin: 0 0 8px;
+  font-size: 0.85rem;
+  color: #6b7785;
 }
 
 .oi-table td.oi-arrow {

@@ -38,7 +38,7 @@ export default function OI() {
   const [form, setForm] = useState(() => ({
     date: todayLocal(),
     index: 'nifty',
-    strikes: '10',
+    strikes: '5',
     expiry: '',
   }))
   const [expiries, setExpiries] = useState([])
@@ -220,13 +220,6 @@ export default function OI() {
 
           {table && rows.length === 0 && (
             <p className="muted">No open interest recorded yet for these strikes.</p>
-          )}
-
-          {table && rows.length > 0 && rows.every((r) => r.callChangeOi === 0 && r.putChangeOi === 0 && r.support == null) && (
-            <p className="muted small-text">
-              The exchange has not published open interest for this expiry (as of {table.asOf}), so the changes are
-              zero. Try a later expiry, or check again once the market is open.
-            </p>
           )}
 
           {table && table.strikePrices.length > 0 && (
