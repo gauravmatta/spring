@@ -49,6 +49,18 @@ body {
   font-size: 0.95rem;
 }
 
+.chart-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.chart-toolbar .toolbar {
+  margin-bottom: 0;
+}
+
 .page-title {
   margin: 0 0 20px;
 }

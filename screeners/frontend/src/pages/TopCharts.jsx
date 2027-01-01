@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import LineChart, { CHART_TYPES, EMA_COLORS, EMA_PERIODS, MAX_SIGNAL_LABELS, TREND_COLORS } from '../components/LineChart.jsx'
 import RefreshSelect from '../components/RefreshSelect.jsx'
 import { ema, signalPanel, trendIndicator } from '../utils/trendIndicator.js'
@@ -17,7 +17,7 @@ import {
 /** Candle sizes the backend accepts. The dropdown sets the candle size; the chart itself refreshes every second. */
 const TIMEFRAME_OPTIONS_MIN = [1, 5, 15, 30]
 /** How often the chart reloads, so a forming candle moves live. */
-const CHART_REFRESH_MS = 500
+const CHART_REFRESH_MS = 100
 
 const INDICES = [
   { key: 'nifty', title: 'Nifty' },
@@ -133,7 +133,7 @@ function useUnderlying(indexKey, timeframe, active) {
 }
 
 export default function TopCharts() {
-  const [timeframe, setTimeframe] = useState(5)
+  const [timeframe, setTimeframe] = useState(1)
   const [indexKey, setIndexKey] = useState(INDICES[0].key)
   // Identifier of the chosen option contract; empty charts the index itself.
   const [contract, setContract] = useState('')
@@ -157,6 +157,8 @@ export default function TopCharts() {
   const [levelsMode, setLevelsMode] = useState('auto')
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
+  // The current chart's loader, so the Refresh button can fetch straight away.
+  const loadNow = useRef(null)
   const options = useContracts(indexKey)
 
   useEffect(() => {
@@ -167,31 +169,37 @@ export default function TopCharts() {
     setData(null)
     setError(null)
 
-    // One request at a time: with a 1-second timer a slow response must not pile up behind the next one.
+    // Timed polls wait for the previous request. A manual refresh (force) always goes out, and only the newest
+    // request may update the chart, so a slow older response can't overwrite a newer one.
     let inFlight = false
-    const load = () => {
-      if (inFlight) return
+    let latest = 0
+    const load = (force = false) => {
+      if (inFlight && !force) return
       inFlight = true
+      const id = ++latest
       fetch(`/api/options/${indexKey}/chart?${params}`, { signal: controller.signal })
         .then((res) => {
           if (!res.ok) throw new Error(`HTTP ${res.status}`)
           return res.json()
         })
         .then((json) => {
+          if (id !== latest) return
           setData(json)
           setError(null)
         })
         .catch((err) => {
-          if (err.name !== 'AbortError') setError(err.message)
+          if (err.name !== 'AbortError' && id === latest) setError(err.message)
         })
         .finally(() => {
-          inFlight = false
+          if (id === latest) inFlight = false
         })
     }
 
     load()
     const timer = setInterval(load, CHART_REFRESH_MS)
+    loadNow.current = () => load(true)
     return () => {
+      loadNow.current = null
       controller.abort()
       clearInterval(timer)
     }
@@ -335,7 +343,12 @@ export default function TopCharts() {
 
   return (
     <main className="page">
-      <RefreshSelect value={timeframe} onChange={setTimeframe} options={TIMEFRAME_OPTIONS_MIN} label="Candle size" />
+      <div className="chart-toolbar">
+        <RefreshSelect value={timeframe} onChange={setTimeframe} options={TIMEFRAME_OPTIONS_MIN} label="Candle size" />
+        <button type="button" onClick={() => loadNow.current?.()}>
+          Refresh
+        </button>
+      </div>
       <h1 className="page-title">Charts</h1>
 
       <section className="column chart-card">
