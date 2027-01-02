@@ -72,3 +72,17 @@ export function listProjectSongs(projectId) {
 export function addProjectSongs(projectId, songIds) {
   return postJson(`/api/projects/${projectId}/songs`, { songIds });
 }
+
+export function uploadVoiceSample(file) {
+  const body = new FormData();
+  body.append("file", file);
+  return request("/api/voice-samples", { method: "POST", body });
+}
+
+export function listVoiceSamples() {
+  return request("/api/voice-samples");
+}
+
+export function voiceSampleUrl(filename) {
+  return `/api/voice-samples/${encodeURIComponent(filename)}`;
+}

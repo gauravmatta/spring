@@ -2,11 +2,13 @@ import { useState } from "react";
 import Library from "./components/Library.jsx";
 import Project from "./components/Project.jsx";
 import SongListUpload from "./components/SongListUpload.jsx";
+import VoiceSamples from "./components/VoiceSamples.jsx";
 
 const TABS = [
   { id: "upload", label: "Upload" },
   { id: "library", label: "Library" },
   { id: "project", label: "Project" },
+  { id: "voices", label: "Voices" },
 ];
 
 export default function App() {
@@ -35,6 +37,7 @@ export default function App() {
         {tab === "upload" && <SongListUpload />}
         {tab === "library" && <Library />}
         {tab === "project" && <Project />}
+        {tab === "voices" && <VoiceSamples />}
       </main>
     </>
   );

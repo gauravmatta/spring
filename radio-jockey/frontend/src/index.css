@@ -494,3 +494,13 @@ tr.selected .row-button {
   overflow-wrap: anywhere;
   margin: 0.15rem 0;
 }
+
+.card .card-heading:not(:first-child) {
+  margin-top: 1.5rem;
+}
+
+td audio {
+  width: 100%;
+  min-width: 220px;
+  height: 36px;
+}

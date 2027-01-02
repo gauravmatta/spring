@@ -7,7 +7,16 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
+    // Listen on all network interfaces so other machines can open http://<this-machine>:5173
+    host: true,
     // In dev, forward API calls to Spring Boot so there's no CORS to configure
+    proxy: {
+      "/api": backend,
+    },
+  },
+  preview: {
+    port: 4173,
+    host: true,
     proxy: {
       "/api": backend,
     },
