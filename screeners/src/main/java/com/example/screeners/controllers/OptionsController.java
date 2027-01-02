@@ -176,27 +176,39 @@ public class OptionsController {
 			}
 		}
 		try {
-			// Only identifiers NSE lists for this index are passed on, never arbitrary client input.
-			boolean listed = meta.nseSymbol() != null
-					&& quotes.getIndexOptionChain(meta.nseSymbol(), null).strikes().stream()
-							.flatMap(s -> Stream.of(s.call(), s.put()))
-							.anyMatch(l -> l != null && contract.equals(l.identifier()));
+			// Only identifiers the exchange lists for this index are passed on, never arbitrary client input.
+			OptionChain chain;
+			if (meta.nseSymbol() != null) {
+				chain = quotes.getIndexOptionChain(meta.nseSymbol(), null);
+			}
+			else if (meta.bseScripCode() != null) {
+				chain = bse.getOptionChain(meta.bseScripCode(), null);
+			}
+			else {
+				chain = null;
+			}
+			boolean listed = chain != null && chain.strikes().stream()
+					.flatMap(s -> Stream.of(s.call(), s.put()))
+					.anyMatch(l -> l != null && contract.equals(l.identifier()));
 			if (!listed) {
 				throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown contract for " + key + ": " + contract);
 			}
+			boolean onNse = meta.nseSymbol() != null;
 			if (seconds != 0) {
-				return IndexChart.ofSeconds(key, meta.yahooSymbol(), contract, seconds,
-						quotes.getOptionIntradayCandlesBySeconds(contract, seconds));
+				return IndexChart.ofSeconds(key, meta.yahooSymbol(), contract, seconds, onNse
+						? quotes.getOptionIntradayCandlesBySeconds(contract, seconds)
+						: bse.getOptionIntradayCandlesBySeconds(contract, seconds));
 			}
-			return IndexChart.of(key, meta.yahooSymbol(), contract, timeframe,
-					quotes.getOptionIntradayCandles(contract, timeframe));
+			return IndexChart.of(key, meta.yahooSymbol(), contract, timeframe, onNse
+					? quotes.getOptionIntradayCandles(contract, timeframe)
+					: bse.getOptionIntradayCandles(contract, timeframe));
 		}
 		catch (IOException | RuntimeException e) {
 			if (e instanceof ResponseStatusException rse) {
 				throw rse;
 			}
-			throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-					"Could not fetch the contract chart from NSE: " + e.getMessage(), e);
+			throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Could not fetch the contract chart from "
+					+ (meta.nseSymbol() != null ? "NSE" : "BSE") + ": " + e.getMessage(), e);
 		}
 	}
 
