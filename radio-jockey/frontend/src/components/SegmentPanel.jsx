@@ -59,7 +59,7 @@ export default function SegmentPanel({ project, kind, onUpdated }) {
   return (
     <section className="script-panel" aria-label={`${label} speech`}>
       <h4>{label}</h4>
-      <p className="hint">The {hint}. It is written from the project description.</p>
+      <p className="hint">This is {hint}. It is written from the project description.</p>
 
       {phase === "generating" && (
         <p className="hint" role="status">
