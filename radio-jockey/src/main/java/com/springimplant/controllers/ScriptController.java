@@ -1,6 +1,5 @@
 package com.springimplant.controllers;
 
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -11,7 +10,6 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.springimplant.constants.ScriptConstants;
 import com.springimplant.dtos.SaveScriptRequest;
-import com.springimplant.dtos.SavedScriptResponse;
 import com.springimplant.dtos.ScriptRequest;
 import com.springimplant.dtos.ScriptResponse;
 import com.springimplant.dtos.SegmentScriptRequest;
@@ -42,9 +40,8 @@ public class ScriptController {
     }
 
     @PostMapping(ScriptConstants.SAVE_PATH)
-    public ResponseEntity<SavedScriptResponse> save(@Valid @RequestBody SaveScriptRequest request) {
-        String path = scriptService.saveScript(request.projectSongId(), request.script());
-        return ResponseEntity.status(HttpStatus.CREATED).body(new SavedScriptResponse(path));
+    public ScriptResponse save(@Valid @RequestBody SaveScriptRequest request) {
+        return new ScriptResponse(scriptService.saveScript(request.projectSongId(), request.script()));
     }
 
     /** Returns the saved script for a project song, or 404 when none has been saved yet. */

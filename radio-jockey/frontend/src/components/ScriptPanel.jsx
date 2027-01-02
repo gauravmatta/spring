@@ -55,10 +55,10 @@ export default function ScriptPanel({ projectSongId, song, movie }) {
     setError("");
     setNotice("");
     try {
-      const { path } = await saveScript(projectSongId, draft);
+      await saveScript(projectSongId, draft);
       setSaved(draft.trim());
       setDraft(draft.trim());
-      setNotice(`Saved to script/${path}`);
+      setNotice("Script saved.");
     } catch (err) {
       setError(err.message);
     }

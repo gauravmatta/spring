@@ -95,13 +95,13 @@ class ScriptControllerTest {
     }
 
     @Test
-    void saveReturnsCreatedWithPath() throws Exception {
-        when(scriptService.saveScript(7, "Hello")).thenReturn("1-Morning Show/7-Tujhko.txt");
+    void saveReturnsTheSavedScript() throws Exception {
+        when(scriptService.saveScript(7, " Hello ")).thenReturn("Hello");
 
         mockMvc.perform(post("/api/scripts/save").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"projectSongId\":7,\"script\":\"Hello\"}"))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.path").value("1-Morning Show/7-Tujhko.txt"));
+                        .content("{\"projectSongId\":7,\"script\":\" Hello \"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.script").value("Hello"));
     }
 
     @Test

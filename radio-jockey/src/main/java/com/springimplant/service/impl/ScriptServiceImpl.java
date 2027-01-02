@@ -2,9 +2,6 @@ package com.springimplant.service.impl;
 
 import java.io.IOException;
 import java.net.http.HttpClient;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Locale;
 import java.util.Map;
@@ -33,7 +30,6 @@ import com.springimplant.constants.AiConstants;
 import com.springimplant.constants.ScriptConstants;
 import com.springimplant.dtos.AiScriptResponse;
 import com.springimplant.dtos.ProjectResponse;
-import com.springimplant.dtos.ProjectSongRef;
 import com.springimplant.dtos.SegmentKind;
 import com.springimplant.service.ProjectService;
 import com.springimplant.service.ScriptService;
@@ -46,24 +42,21 @@ public class ScriptServiceImpl implements ScriptService {
 
     private final RestClient aiClient;
     private final ProjectService projectService;
-    private final Path scriptDir;
 
     @Autowired
     public ScriptServiceImpl(RestClient.Builder builder,
                              ProjectService projectService,
                              @Value("${app.ai.base-url}") String aiBaseUrl,
-                             @Value("${app.ai.read-timeout}") Duration readTimeout,
-                             @Value("${app.script.dir}") String scriptDir) {
+                             @Value("${app.ai.read-timeout}") Duration readTimeout) {
         this(builder.baseUrl(aiBaseUrl).requestFactory(http11Factory(readTimeout))
                         .requestInterceptor(ScriptServiceImpl::logExternalCall).build(),
-                projectService, scriptDir);
+                projectService);
     }
 
     /** Lets tests supply a client bound to a mock server. */
-    ScriptServiceImpl(RestClient aiClient, ProjectService projectService, String scriptDir) {
+    ScriptServiceImpl(RestClient aiClient, ProjectService projectService) {
         this.aiClient = aiClient;
         this.projectService = projectService;
-        this.scriptDir = Path.of(scriptDir).toAbsolutePath().normalize();
     }
 
     /** Logs every call this app makes to another service, such as the ai-service, then lets it go ahead. */
@@ -143,54 +136,14 @@ public class ScriptServiceImpl implements ScriptService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Script is longer than " + ScriptConstants.MAX_SCRIPT_LENGTH + " characters");
         }
-        Path target = scriptPath(projectService.findProjectSong(projectSongId));
-        try {
-            Files.createDirectories(target.getParent());
-            Files.writeString(target, script.strip() + System.lineSeparator(), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Could not save script", e);
-        }
-        return scriptDir.relativize(target).toString().replace('\\', '/');
+        String clean = script.strip();
+        projectService.updateSongScript(projectSongId, clean);
+        return clean;
     }
 
     @Override
     public Optional<String> findScript(long projectSongId) {
-        Path path = scriptPath(projectService.findProjectSong(projectSongId));
-        if (!Files.isRegularFile(path)) {
-            return Optional.empty();
-        }
-        try {
-            return Optional.of(Files.readString(path, StandardCharsets.UTF_8).strip());
-        } catch (IOException e) {
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Could not read script", e);
-        }
-    }
-
-    /**
-     * Resolves {@code <script dir>/<project id>-<project name>/<project_songs id>-<song name>.txt}. The ids
-     * come from the database and lead each name, so two projects or songs with the same name never share
-     * a folder or file; the names are stripped of anything but letters, digits and a few safe symbols.
-     */
-    private Path scriptPath(ProjectSongRef ref) {
-        String folder = safeName(ref.projectId() + "-" + ref.projectName());
-        String file = safeName(ref.id() + "-" + ref.songName()) + "." + ScriptConstants.SCRIPT_EXTENSION;
-        Path path = scriptDir.resolve(folder).resolve(file).normalize();
-        if (!path.startsWith(scriptDir)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid name");
-        }
-        return path;
-    }
-
-    /** Keeps letters and combining marks (any language), digits, spaces and . _ ( ) ' -; everything else becomes an underscore. */
-    static String safeName(String value) {
-        String cleaned = value.trim()
-                .replaceAll("[^\\p{L}\\p{M}\\p{N} ._()'-]+", "_")
-                .replaceAll("\\s+", " ")
-                .replaceAll("^[.\\s]+", "");
-        if (cleaned.length() > ScriptConstants.MAX_NAME_PART_LENGTH) {
-            cleaned = cleaned.substring(0, ScriptConstants.MAX_NAME_PART_LENGTH).trim();
-        }
-        return cleaned.isEmpty() ? "untitled" : cleaned;
+        return projectService.findSongScript(projectSongId).map(String::strip).filter(StringUtils::hasText);
     }
 
     /** Client mistakes become 400; availability problems keep their 503/504; anything else is a bad gateway. */

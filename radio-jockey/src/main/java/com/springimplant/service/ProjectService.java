@@ -1,6 +1,7 @@
 package com.springimplant.service;
 
 import java.util.List;
+import java.util.Optional;
 
 import com.springimplant.dtos.ProjectResponse;
 import com.springimplant.dtos.ProjectSongRef;
@@ -61,6 +62,20 @@ public interface ProjectService {
      *         exist, 400 when a song id does not exist
      */
     List<ProjectSongResponse> addSongs(long projectId, List<Long> songIds);
+
+    /**
+     * Saves the approved script of a song in a project, replacing an earlier one.
+     *
+     * @throws org.springframework.web.server.ResponseStatusException 404 when there is no such project song
+     */
+    void updateSongScript(long projectSongId, String script);
+
+    /**
+     * Returns the saved script of a song in a project; empty when none has been saved yet.
+     *
+     * @throws org.springframework.web.server.ResponseStatusException 404 when there is no such project song
+     */
+    Optional<String> findSongScript(long projectSongId);
 
     /**
      * Looks up one song of a project by its {@code project_songs} id.

@@ -1,10 +1,14 @@
 package com.springimplant.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
@@ -16,18 +20,14 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.stream.Stream;
 
 import com.sun.net.httpserver.HttpServer;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -36,34 +36,22 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.springimplant.dtos.ProjectResponse;
-import com.springimplant.dtos.ProjectSongRef;
 import com.springimplant.dtos.SegmentKind;
 import com.springimplant.service.ProjectService;
 
 class ScriptServiceImplTest {
 
-    private static final ProjectSongRef TUJHKO = new ProjectSongRef(7, 1, "Morning Show", "Tujhko", "Cocktail 2");
-
-    @TempDir
-    Path tempDir;
-
     private MockRestServiceServer server;
     private ScriptServiceImpl service;
     private ProjectService projectService;
-    private Path scriptDir;
 
     @BeforeEach
-    void setUp() throws IOException {
-        scriptDir = tempDir.resolve("script");
+    void setUp() {
         projectService = mock(ProjectService.class);
-        when(projectService.findProjectSong(7)).thenReturn(TUJHKO);
-        when(projectService.findProjectSong(99))
-                .thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "Project song not found: 99"));
 
         RestClient.Builder builder = RestClient.builder();
         server = MockRestServiceServer.bindTo(builder).build();
-        service = new ScriptServiceImpl(builder.baseUrl("http://ai.test").build(),
-                projectService, scriptDir.toString());
+        service = new ScriptServiceImpl(builder.baseUrl("http://ai.test").build(), projectService);
     }
 
     // ---- generateSegment
@@ -205,7 +193,7 @@ class ScriptServiceImplTest {
                     .baseUrl("http://127.0.0.1:" + http.getAddress().getPort())
                     .requestFactory(ScriptServiceImpl.http11Factory(Duration.ofSeconds(5)))
                     .build();
-            ScriptServiceImpl real = new ScriptServiceImpl(client, projectService, scriptDir.toString());
+            ScriptServiceImpl real = new ScriptServiceImpl(client, projectService);
 
             assertEquals("Hello", real.getInformation("Tujhko", "Cocktail 2"));
         } finally {
@@ -219,91 +207,42 @@ class ScriptServiceImplTest {
     // ---- saveScript / findScript
 
     @Test
-    void savesUnderProjectFolderAsProjectSongIdDashSongName() throws IOException {
-        String path = service.saveScript(7, "  Namaste RagMala!  ");
+    void savesTrimmedScriptInTheDatabaseAndReturnsIt() {
+        assertEquals("Namaste RagMala!", service.saveScript(7, "  Namaste RagMala!  "));
 
-        assertEquals("1-Morning Show/7-Tujhko.txt", path);
-        assertEquals("Namaste RagMala!" + System.lineSeparator(), Files.readString(scriptDir.resolve(path)));
+        verify(projectService).updateSongScript(7, "Namaste RagMala!");
     }
 
     @Test
-    void unsafeCharactersInNamesAreReplaced() {
-        when(projectService.findProjectSong(8))
-                .thenReturn(new ProjectSongRef(8, 2, "Late: Show/2026", "Jaan Se Guzarte Hain?", "Dhurandhar"));
-
-        assertEquals("2-Late_ Show_2026/8-Jaan Se Guzarte Hain_.txt", service.saveScript(8, "Hi"));
-    }
-
-    @Test
-    void sameSongNameInTwoProjectsGetsSeparateFiles() {
-        when(projectService.findProjectSong(8)).thenReturn(new ProjectSongRef(8, 2, "Evening", "Tujhko", "Cocktail 2"));
-
-        String first = service.saveScript(7, "morning");
-        String second = service.saveScript(8, "evening");
-
-        assertEquals("1-Morning Show/7-Tujhko.txt", first);
-        assertEquals("2-Evening/8-Tujhko.txt", second);
-        assertEquals(Optional.of("morning"), service.findScript(7));
-        assertEquals(Optional.of("evening"), service.findScript(8));
-    }
-
-    @Test
-    void savingAgainReplacesTheEarlierScript() throws IOException {
-        service.saveScript(7, "first");
-        String path = service.saveScript(7, "second");
-
-        assertEquals("second" + System.lineSeparator(), Files.readString(scriptDir.resolve(path)));
-        try (Stream<Path> files = Files.list(scriptDir.resolve("1-Morning Show"))) {
-            assertEquals(1, files.count());
-        }
-    }
-
-    @Test
-    void findScriptReturnsSavedScriptOrEmpty() {
-        assertEquals(Optional.empty(), service.findScript(7));
-
-        service.saveScript(7, "Namaste");
-
-        assertEquals(Optional.of("Namaste"), service.findScript(7));
-    }
-
-    @Test
-    void unknownProjectSongIsNotFoundAndNothingIsWritten() {
-        ResponseStatusException save = assertThrows(ResponseStatusException.class, () -> service.saveScript(99, "x"));
-        ResponseStatusException find = assertThrows(ResponseStatusException.class, () -> service.findScript(99));
-
-        assertEquals(HttpStatus.NOT_FOUND, save.getStatusCode());
-        assertEquals(HttpStatus.NOT_FOUND, find.getStatusCode());
-        assertFalse(Files.exists(scriptDir));
-    }
-
-    @Test
-    void projectNameCannotEscapeTheScriptFolder() {
-        when(projectService.findProjectSong(9))
-                .thenReturn(new ProjectSongRef(9, 3, "../../etc", "../passwd", "x"));
-
-        String path = service.saveScript(9, "x");
-
-        // the slashes become underscores, so the names stay one folder and one file inside the script folder
-        assertEquals("3-.._.._etc/9-.._passwd.txt", path);
-        assertEquals(scriptDir.resolve("3-.._.._etc"), scriptDir.resolve(path).normalize().getParent());
-    }
-
-    @Test
-    void emptyOrTooLongScriptIsRejected() {
+    void emptyOrTooLongScriptIsRejectedAndNothingIsSaved() {
         for (String script : new String[] {"", "   ", null, "x".repeat(5001)}) {
             ResponseStatusException e = assertThrows(ResponseStatusException.class,
                     () -> service.saveScript(7, script));
             assertEquals(HttpStatus.BAD_REQUEST, e.getStatusCode());
         }
+        verify(projectService, never()).updateSongScript(anyLong(), any());
     }
 
     @Test
-    void safeNameCannotProducePathSeparatorsOrHiddenFiles() {
-        assertEquals("_.._etc_passwd", ScriptServiceImpl.safeName("/../etc/passwd"));
-        assertEquals("hidden", ScriptServiceImpl.safeName("...hidden"));
-        assertEquals("untitled", ScriptServiceImpl.safeName("..."));
-        assertEquals("गाना", ScriptServiceImpl.safeName(" गाना "));
-        assertEquals(100, ScriptServiceImpl.safeName("a".repeat(300)).length());
+    void unknownProjectSongIsNotFound() {
+        doThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "missing"))
+                .when(projectService).updateSongScript(99, "x");
+        when(projectService.findSongScript(99)).thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "missing"));
+
+        assertEquals(HttpStatus.NOT_FOUND,
+                assertThrows(ResponseStatusException.class, () -> service.saveScript(99, "x")).getStatusCode());
+        assertEquals(HttpStatus.NOT_FOUND,
+                assertThrows(ResponseStatusException.class, () -> service.findScript(99)).getStatusCode());
+    }
+
+    @Test
+    void findScriptReturnsSavedScriptOrEmpty() {
+        when(projectService.findSongScript(7)).thenReturn(Optional.of("  Namaste \n"));
+        when(projectService.findSongScript(8)).thenReturn(Optional.empty());
+        when(projectService.findSongScript(9)).thenReturn(Optional.of("   "));
+
+        assertEquals(Optional.of("Namaste"), service.findScript(7));
+        assertEquals(Optional.empty(), service.findScript(8));
+        assertEquals(Optional.empty(), service.findScript(9));
     }
 }

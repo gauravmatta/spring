@@ -2,6 +2,7 @@ package com.springimplant.service.impl;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -127,6 +128,31 @@ public class ProjectServiceImpl implements ProjectService {
     }
 
     @Override
+    public void updateSongScript(long projectSongId, String script) {
+        int updated = jdbc.sql("UPDATE project_songs SET script = :script WHERE id = :id")
+                .param("id", projectSongId)
+                .param("script", script)
+                .update();
+        if (updated == 0) {
+            throw projectSongNotFound(projectSongId);
+        }
+    }
+
+    @Override
+    public Optional<String> findSongScript(long projectSongId) {
+        // the row is wrapped in an Optional so "no such song" (404) differs from "no script yet" (empty)
+        return jdbc.sql("SELECT script FROM project_songs WHERE id = :id")
+                .param("id", projectSongId)
+                .query((rs, row) -> Optional.ofNullable(rs.getString("script")))
+                .optional()
+                .orElseThrow(() -> projectSongNotFound(projectSongId));
+    }
+
+    private static ResponseStatusException projectSongNotFound(long projectSongId) {
+        return new ResponseStatusException(HttpStatus.NOT_FOUND, "Project song not found: " + projectSongId);
+    }
+
+    @Override
     public ProjectSongRef findProjectSong(long projectSongId) {
         return jdbc.sql("SELECT ps.id, p.id AS project_id, p.name AS project_name, s.name AS song_name, s.movie "
                         + "FROM project_songs ps JOIN projects p ON p.id = ps.project_id "
@@ -135,8 +161,7 @@ public class ProjectServiceImpl implements ProjectService {
                 .query((rs, row) -> new ProjectSongRef(rs.getLong("id"), rs.getLong("project_id"),
                         rs.getString("project_name"), rs.getString("song_name"), rs.getString("movie")))
                 .optional()
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
-                        "Project song not found: " + projectSongId));
+                .orElseThrow(() -> projectSongNotFound(projectSongId));
     }
 
     private List<ProjectSongResponse> songsOf(long projectId) {

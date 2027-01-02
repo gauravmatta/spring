@@ -26,15 +26,20 @@ public interface ScriptService {
     String generateSegment(long projectId, SegmentKind kind);
 
     /**
-     * Saves a script the user has approved to {@code <script folder>/<project id>-<project name>/<project_songs id>-<song name>.txt},
+     * Saves a script the user has approved in the {@code script} column of {@code project_songs},
      * replacing an earlier script for the same project song.
      *
      * @param projectSongId the {@code project_songs} id of the song in its project
-     * @return the saved path relative to the script folder
-     * @throws org.springframework.web.server.ResponseStatusException 404 when the project song does not exist
+     * @return the script as saved (trimmed)
+     * @throws org.springframework.web.server.ResponseStatusException 400 when the script is empty or too
+     *         long, 404 when the project song does not exist
      */
     String saveScript(long projectSongId, String script);
 
-    /** Returns the saved script for a project song, if one has been saved. */
+    /**
+     * Returns the saved script for a project song, if one has been saved.
+     *
+     * @throws org.springframework.web.server.ResponseStatusException 404 when the project song does not exist
+     */
     Optional<String> findScript(long projectSongId);
 }
