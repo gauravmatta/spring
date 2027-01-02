@@ -42,4 +42,6 @@ public final class APIConstants {
 	public static final String BSE_EXPIRY = "/BseIndiaAPI/api/ddlExpiry_IV/w?ProductType=IO&scrip_cd={scripCd}&strprice=0";
 	/** Every strike of one expiry; {@code expiry} must be written {@code 31 Dec 2026}. */
 	public static final String BSE_OPTION_CHAIN = "/BseIndiaAPI/api/DerivOptionChain_IV/w?Expiry={expiry}&scrip_cd={scripCd}&strprice=0";
+	/** Intraday prices of one option series; {@code seriesId} is the chain's numeric {@code Series_Id}, not its code. */
+	public static final String BSE_OPTION_GRAPH = "/BseIndiaAPI/api/StockReachGraph/w?scripcode={seriesId}&flag=0&fromdate=&todate=&seriesid={seriesId}";
 }

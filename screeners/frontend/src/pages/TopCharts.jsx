@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import LineChart, { CHART_TYPES, EMA_COLORS, EMA_PERIODS, MAX_SIGNAL_LABELS, TREND_COLORS } from '../components/LineChart.jsx'
-import RefreshSelect from '../components/RefreshSelect.jsx'
 import { ema, signalPanel, trendIndicator } from '../utils/trendIndicator.js'
 import { tradeLevels } from '../utils/tradeLevels.js'
 import { alignInZone, entryRuns, MAX_ENTRY_RUNS } from '../utils/buyingZone.js'
@@ -14,8 +13,13 @@ import {
   zoneStatusFor,
 } from '../utils/buyingZones.js'
 
-/** Candle sizes the backend accepts. The dropdown sets the candle size; the chart itself refreshes every second. */
+/** Candle sizes in minutes the backend accepts for the index chart. The dropdown sets the candle size; the chart itself refreshes every second. */
 const TIMEFRAME_OPTIONS_MIN = [1, 5, 15, 30]
+/**
+ * Candle size that works only on an option contract: its premium ticks arrive about every 10 seconds. The index's
+ * candles are never finer than a minute, so the index chart falls back to 1 minute when this is picked.
+ */
+const SECONDS_CANDLE = 10
 /** How often the chart reloads, so a forming candle moves live. */
 const CHART_REFRESH_MS = 100
 
@@ -133,10 +137,16 @@ function useUnderlying(indexKey, timeframe, active) {
 }
 
 export default function TopCharts() {
-  const [timeframe, setTimeframe] = useState(1)
   const [indexKey, setIndexKey] = useState(INDICES[0].key)
   // Identifier of the chosen option contract; empty charts the index itself.
   const [contract, setContract] = useState('')
+  // The candle size the user picked. 10-second candles are a number of seconds, not minutes, so `timeframe` is the
+  // size in minutes that the index chart and all the minute-based maths use, and `candleSeconds` is set only for a
+  // 10-second pick on an option contract.
+  const [pick, setPick] = useState(1)
+  const candleSeconds = pick === SECONDS_CANDLE && contract ? SECONDS_CANDLE : 0
+  const timeframe = pick === SECONDS_CANDLE ? 1 : pick
+  const candleLabel = candleSeconds ? '10-second' : `${timeframe}-minute`
   const [chartType, setChartType] = useState(CHART_TYPES[0].key)
   // Moving-average period of the buying zone; 0 hides it.
   // Buying-zone method: 'ma9', 'ma20', 'ma50', 'fib' or 'cup'; '' hides it.
@@ -157,53 +167,46 @@ export default function TopCharts() {
   const [levelsMode, setLevelsMode] = useState('auto')
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
-  // The current chart's loader, so the Refresh button can fetch straight away.
-  const loadNow = useRef(null)
   const options = useContracts(indexKey)
 
   useEffect(() => {
     const controller = new AbortController()
     const params = new URLSearchParams({ timeframe: String(timeframe) })
     if (contract) params.set('contract', contract)
+    if (candleSeconds) params.set('seconds', String(candleSeconds))
     // Clear the old series so a switch never briefly shows the previous chart under the new name.
     setData(null)
     setError(null)
 
-    // Timed polls wait for the previous request. A manual refresh (force) always goes out, and only the newest
-    // request may update the chart, so a slow older response can't overwrite a newer one.
+    // One request at a time: with a 1-second timer a slow response must not pile up behind the next one.
     let inFlight = false
-    let latest = 0
-    const load = (force = false) => {
-      if (inFlight && !force) return
+    const load = () => {
+      if (inFlight) return
       inFlight = true
-      const id = ++latest
       fetch(`/api/options/${indexKey}/chart?${params}`, { signal: controller.signal })
         .then((res) => {
           if (!res.ok) throw new Error(`HTTP ${res.status}`)
           return res.json()
         })
         .then((json) => {
-          if (id !== latest) return
           setData(json)
           setError(null)
         })
         .catch((err) => {
-          if (err.name !== 'AbortError' && id === latest) setError(err.message)
+          if (err.name !== 'AbortError') setError(err.message)
         })
         .finally(() => {
-          if (id === latest) inFlight = false
+          inFlight = false
         })
     }
 
     load()
     const timer = setInterval(load, CHART_REFRESH_MS)
-    loadNow.current = () => load(true)
     return () => {
-      loadNow.current = null
       controller.abort()
       clearInterval(timer)
     }
-  }, [indexKey, timeframe, contract])
+  }, [indexKey, timeframe, contract, candleSeconds])
 
   const changeIndex = (key) => {
     setIndexKey(key)
@@ -225,7 +228,7 @@ export default function TopCharts() {
   let note = null
   if (!options.loaded) note = 'Loading strikes…'
   else if (options.error) note = `Strikes unavailable: ${options.error}`
-  else if (options.contracts.length === 0) note = 'No NSE option chain for this index'
+  else if (options.contracts.length === 0) note = 'No option chain for this index'
   else if (options.expiry) note = `Expiry ${options.expiry}`
 
   const closes = data?.closes ?? NO_CLOSES
@@ -343,11 +346,18 @@ export default function TopCharts() {
 
   return (
     <main className="page">
-      <div className="chart-toolbar">
-        <RefreshSelect value={timeframe} onChange={setTimeframe} options={TIMEFRAME_OPTIONS_MIN} label="Candle size" />
-        <button type="button" onClick={() => loadNow.current?.()}>
-          Refresh
-        </button>
+      <div className="toolbar">
+        <label>
+          Candle size{' '}
+          <select value={pick} onChange={(e) => setPick(Number(e.target.value))}>
+            <option value={SECONDS_CANDLE}>10 seconds (option contract only)</option>
+            {TIMEFRAME_OPTIONS_MIN.map((m) => (
+              <option key={m} value={m}>
+                {m} {m === 1 ? 'minute' : 'minutes'}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
       <h1 className="page-title">Charts</h1>
 
@@ -479,8 +489,9 @@ export default function TopCharts() {
               {selected && (
                 <span className={selected.side === 'CE' ? 'chg up' : 'chg down'}> {selected.label}</span>
               )}{' '}
-              · {selected ? 'Premium' : 'Index'} · {timeframe}-minute candles · High {fmt(Math.max(...closes))} · Low{' '}
+              · {selected ? 'Premium' : 'Index'} · {candleLabel} candles · High {fmt(Math.max(...closes))} · Low{' '}
               {fmt(Math.min(...closes))}
+              {pick === SECONDS_CANDLE && !selected && ' · 10-second candles need an option contract; showing 1-minute'}
             </p>
             {chartType === 'candlestick' && !data.candles?.length && (
               <p className="banner warning">
@@ -488,7 +499,7 @@ export default function TopCharts() {
                 candlestick support.
               </p>
             )}
-            <LineChart values={closes} candles={data.candles} type={chartType} zone={zone} entries={runs} indicator={indicator} emaLines={emaLines} levels={levels} viewKey={`${indexKey}|${contract}|${timeframe}`} />
+            <LineChart values={closes} candles={data.candles} type={chartType} zone={zone} entries={runs} indicator={indicator} emaLines={emaLines} levels={levels} viewKey={`${indexKey}|${contract}|${timeframe}|${candleSeconds}`} />
             {recs && (
               <div className="signal-panel">
                 <div className="signal-row">

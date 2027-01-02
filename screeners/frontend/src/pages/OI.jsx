@@ -222,6 +222,23 @@ export default function OI() {
             <p className="muted">No open interest recorded yet for these strikes.</p>
           )}
 
+          {table?.day && (
+            <div className="oi-day">
+              <div className="oi-day-item">
+                <span className="oi-day-label">Open</span>
+                <span className="oi-day-value">{table.day.open == null ? '—' : fmtPrice(table.day.open)}</span>
+              </div>
+              <div className="oi-day-item">
+                <span className="oi-day-label">High</span>
+                <span className="oi-day-value up">{table.day.high == null ? '—' : fmtPrice(table.day.high)}</span>
+              </div>
+              <div className="oi-day-item">
+                <span className="oi-day-label">Low</span>
+                <span className="oi-day-value down">{table.day.low == null ? '—' : fmtPrice(table.day.low)}</span>
+              </div>
+            </div>
+          )}
+
           {table && table.strikePrices.length > 0 && (
             <div className="oi-strikes">
               <span className="oi-strikes-label">

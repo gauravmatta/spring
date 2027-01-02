@@ -3,6 +3,7 @@ package com.example.screeners.service;
 import java.io.IOException;
 import java.util.List;
 
+import com.example.screeners.dtos.Candle;
 import com.example.screeners.dtos.OptionChain;
 
 /**
@@ -24,4 +25,15 @@ public interface BseOptionService {
 	 * @param expiry    expiry as {@link #getExpiryDates} lists it, e.g. {@code 31-Dec-2026}; null or blank for the nearest
 	 */
 	OptionChain getOptionChain(int scripCode, String expiry) throws IOException;
+
+	/**
+	 * Candles of {@code timeframeMinutes} built from a contract's intraday prices today, oldest first.
+	 *
+	 * @param contract identifier from the chain, e.g. {@code SENSEX2710782200CE}; the chain must have been fetched
+	 *                 first, as that is where its BSE series id is learned
+	 */
+	List<Candle> getOptionIntradayCandles(String contract, int timeframeMinutes) throws IOException;
+
+	/** As {@link #getOptionIntradayCandles} with candles of {@code seconds} seconds. */
+	List<Candle> getOptionIntradayCandlesBySeconds(String contract, int seconds) throws IOException;
 }

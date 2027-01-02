@@ -8,6 +8,7 @@ import static com.example.screeners.constants.AppConstants.INTRADAY_TTL;
 import static com.example.screeners.constants.AppConstants.LIVE_CANDLE_TTL;
 import static com.example.screeners.constants.AppConstants.IST;
 import static com.example.screeners.constants.AppConstants.QUOTE_TTL;
+import static com.example.screeners.constants.AppConstants.TICK_CANDLE_SECONDS;
 import static com.example.screeners.constants.AppConstants.YAHOO_RANGES;
 
 import java.io.IOException;
@@ -308,6 +309,18 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 		return ticksToCandles(getOptionTicks(identifier.trim(), LIVE_CANDLE_TTL), timeframeMinutes);
 	}
 
+	@Override
+	public List<Candle> getOptionIntradayCandlesBySeconds(String identifier, int seconds) throws IOException {
+		if (identifier == null || identifier.isBlank()) {
+			throw new IllegalArgumentException("identifier is required");
+		}
+		if (!TICK_CANDLE_SECONDS.contains(seconds)) {
+			throw new IllegalArgumentException("Unsupported candle size " + seconds + " seconds; supported: "
+					+ new TreeSet<>(TICK_CANDLE_SECONDS));
+		}
+		return ticksToSecondCandles(getOptionTicks(identifier.trim(), LIVE_CANDLE_TTL), seconds);
+	}
+
 	/** NSE's session opens at 09:15 IST; candle buckets are counted from then, as Yahoo's are. */
 	private static final long SESSION_OPEN_MILLIS = (9 * 60 + 15) * 60_000L;
 
@@ -320,7 +333,15 @@ public class IndexQuoteServiceImpl implements IndexQuoteService {
 	 * ... like Yahoo's), and each candle's {@code time} is its true UTC start, matching Yahoo's candle times.
 	 */
 	static List<Candle> ticksToCandles(List<List<Double>> ticks, int timeframeMinutes) {
-		long bucketMillis = timeframeMinutes * 60_000L;
+		return bucketTicks(ticks, timeframeMinutes * 60_000L);
+	}
+
+	/** As {@link #ticksToCandles} with candles of {@code seconds} seconds, counted from the 09:15:00 open. */
+	static List<Candle> ticksToSecondCandles(List<List<Double>> ticks, int seconds) {
+		return bucketTicks(ticks, seconds * 1_000L);
+	}
+
+	private static List<Candle> bucketTicks(List<List<Double>> ticks, long bucketMillis) {
 		List<Candle> candles = new ArrayList<>();
 		long currentBucket = Long.MIN_VALUE;
 		double open = 0, high = 0, low = 0, close = 0;

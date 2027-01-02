@@ -101,6 +101,15 @@ public interface IndexQuoteService {
 	 */
 	List<Candle> getOptionIntradayCandles(String identifier, int timeframeMinutes) throws IOException;
 
+	/**
+	 * As {@link #getOptionIntradayCandles(String, int)} with candles of a few seconds. NSE ticks come about every
+	 * 10 seconds, so a 10-second candle holds roughly one tick and a bucket without a tick is left out.
+	 *
+	 * @param seconds candle size in seconds: one of {@code AppConstants.TICK_CANDLE_SECONDS}
+	 * @throws IllegalArgumentException for a blank identifier or an unsupported candle size
+	 */
+	List<Candle> getOptionIntradayCandlesBySeconds(String identifier, int seconds) throws IOException;
+
 	/** {@link #getIntradayCloses(String, int)} with 1-minute candles. */
 	default List<Double> getIntradayCloses(String yahooSymbol) throws IOException {
 		return getIntradayCloses(yahooSymbol, 1);
