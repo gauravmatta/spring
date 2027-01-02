@@ -14,6 +14,7 @@ import com.springimplant.dtos.SaveScriptRequest;
 import com.springimplant.dtos.SavedScriptResponse;
 import com.springimplant.dtos.ScriptRequest;
 import com.springimplant.dtos.ScriptResponse;
+import com.springimplant.dtos.SegmentScriptRequest;
 import com.springimplant.service.ScriptService;
 
 import jakarta.validation.Valid;
@@ -32,6 +33,12 @@ public class ScriptController {
     @PostMapping(ScriptConstants.GENERATE_PATH)
     public ScriptResponse generate(@Valid @RequestBody ScriptRequest request) {
         return new ScriptResponse(scriptService.getInformation(request.song(), request.movie()));
+    }
+
+    /** Drafts a project's opening or closing speech from its description. Nothing is saved. */
+    @PostMapping(ScriptConstants.GENERATE_SEGMENT_PATH)
+    public ScriptResponse generateSegment(@Valid @RequestBody SegmentScriptRequest request) {
+        return new ScriptResponse(scriptService.generateSegment(request.projectId(), request.kind()));
     }
 
     @PostMapping(ScriptConstants.SAVE_PATH)

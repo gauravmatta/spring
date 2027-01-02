@@ -69,3 +69,31 @@ def test_ollama_down_is_service_unavailable(monkeypatch):
     with pytest.raises(ai.HTTPException) as e:
         ai.ollama_chat([])
     assert e.value.status_code == 503
+
+
+def test_segment_prompt_uses_kind_project_and_description(monkeypatch):
+    seen = {}
+
+    def fake_chat(messages):
+        seen["messages"] = messages
+        return "  Welcome to the show!  "
+
+    monkeypatch.setattr(ai, "ollama_chat", fake_chat)
+
+    res = client.post("/segment", json={"kind": "closing", "project": "New Year 2026", "description": "Party hits"})
+
+    assert res.status_code == 200
+    assert res.json() == {"script": "Welcome to the show!", "model": ai.OLLAMA_MODEL}
+    assert seen["messages"][0]["content"] == ai.SEGMENT_SYSTEM_PROMPT
+    assert "CLOSING" in seen["messages"][1]["content"]
+    assert '"New Year 2026"' in seen["messages"][1]["content"]
+    assert "Party hits" in seen["messages"][1]["content"]
+
+
+@pytest.mark.parametrize("body", [
+    {"kind": "middle", "project": "X", "description": "Y"},
+    {"kind": "opening", "project": "X", "description": "  "},
+    {"kind": "opening", "project": "X"},
+])
+def test_segment_rejects_bad_input(body):
+    assert client.post("/segment", json=body).status_code == 422

@@ -35,7 +35,9 @@ import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.springimplant.dtos.ProjectResponse;
 import com.springimplant.dtos.ProjectSongRef;
+import com.springimplant.dtos.SegmentKind;
 import com.springimplant.service.ProjectService;
 
 class ScriptServiceImplTest {
@@ -62,6 +64,55 @@ class ScriptServiceImplTest {
         server = MockRestServiceServer.bindTo(builder).build();
         service = new ScriptServiceImpl(builder.baseUrl("http://ai.test").build(),
                 projectService, scriptDir.toString());
+    }
+
+    // ---- generateSegment
+
+    @Test
+    void generatesSegmentFromProjectNameAndDescription() {
+        when(projectService.findById(1)).thenReturn(new ProjectResponse(1, "New Year 2026", " Party hits ", null, null,
+                java.time.OffsetDateTime.now()));
+        server.expect(requestTo("http://ai.test/segment"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().json("{\"kind\":\"opening\",\"project\":\"New Year 2026\",\"description\":\"Party hits\"}"))
+                .andRespond(withSuccess("{\"script\":\"Welcome!\",\"model\":\"gemma4:12b\"}", MediaType.APPLICATION_JSON));
+
+        assertEquals("Welcome!", service.generateSegment(1, SegmentKind.OPENING));
+        server.verify();
+    }
+
+    @Test
+    void segmentNeedsAProjectDescriptionAndNeverCallsAi() {
+        when(projectService.findById(2)).thenReturn(new ProjectResponse(2, "Empty", "  ", null, null,
+                java.time.OffsetDateTime.now()));
+
+        ResponseStatusException e = assertThrows(ResponseStatusException.class,
+                () -> service.generateSegment(2, SegmentKind.CLOSING));
+
+        assertEquals(HttpStatus.BAD_REQUEST, e.getStatusCode());
+        server.verify(); // no request was expected, so none may have been made
+    }
+
+    @Test
+    void segmentOfMissingProjectIsNotFound() {
+        when(projectService.findById(99)).thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "missing"));
+
+        assertEquals(HttpStatus.NOT_FOUND, assertThrows(ResponseStatusException.class,
+                () -> service.generateSegment(99, SegmentKind.OPENING)).getStatusCode());
+    }
+
+    @Test
+    void segmentSurfacesAiServiceFailure() {
+        when(projectService.findById(1)).thenReturn(new ProjectResponse(1, "A", "B", null, null,
+                java.time.OffsetDateTime.now()));
+        server.expect(requestTo("http://ai.test/segment"))
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE).contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"detail\":\"Run: ollama pull gemma4:12b\"}"));
+
+        ResponseStatusException e = assertThrows(ResponseStatusException.class,
+                () -> service.generateSegment(1, SegmentKind.OPENING));
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, e.getStatusCode());
+        assertEquals("Run: ollama pull gemma4:12b", e.getReason());
     }
 
     // ---- getInformation

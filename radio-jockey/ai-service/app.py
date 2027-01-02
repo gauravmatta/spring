@@ -3,6 +3,7 @@ RagMala AI sidecar: generates radio jockey scripts with a local Ollama model and
 HTTP API that the Spring Boot app calls. All AI code (prompts, model calls) lives here.
 
   POST /script  {"song": str, "movie": str}  -> {"script": str, "model": str}
+  POST /segment {"kind": "opening"|"closing", "project": str, "description": str} -> {"script": str, "model": str}
   GET  /health
 
 Run:  .venv/bin/uvicorn app:app --host 127.0.0.1 --port 8001
@@ -13,9 +14,11 @@ import os
 
 import httpx
 from fastapi import FastAPI, HTTPException
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
-from prompts import SYSTEM_PROMPT, user_prompt
+from prompts import SEGMENT_SYSTEM_PROMPT, SYSTEM_PROMPT, segment_prompt, user_prompt
 
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "gemma4:12b")
@@ -29,6 +32,12 @@ app = FastAPI(title="RagMala AI service")
 class ScriptRequest(BaseModel):
     song: str = Field(min_length=1, max_length=200)
     movie: str = Field(min_length=1, max_length=200)
+
+
+class SegmentRequest(BaseModel):
+    kind: Literal["opening", "closing"]
+    project: str = Field(min_length=1, max_length=200)
+    description: str = Field(min_length=1, max_length=2000)
 
 
 class ScriptResponse(BaseModel):
@@ -70,6 +79,21 @@ def create_script(req: ScriptRequest) -> ScriptResponse:
     script = ollama_chat([
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": user_prompt(song, movie)},
+    ]).strip()
+    if not script:
+        raise HTTPException(502, "The model returned an empty script")
+    return ScriptResponse(script=script, model=OLLAMA_MODEL)
+
+
+@app.post("/segment", response_model=ScriptResponse)
+def create_segment(req: SegmentRequest) -> ScriptResponse:
+    project, description = req.project.strip(), req.description.strip()
+    if not project or not description:
+        raise HTTPException(422, "project and description must not be blank")
+
+    script = ollama_chat([
+        {"role": "system", "content": SEGMENT_SYSTEM_PROMPT},
+        {"role": "user", "content": segment_prompt(req.kind, project, description)},
     ]).strip()
     if not script:
         raise HTTPException(502, "The model returned an empty script")

@@ -57,6 +57,15 @@ public class ProjectServiceImpl implements ProjectService {
     }
 
     @Override
+    public ProjectResponse findById(long projectId) {
+        return jdbc.sql("SELECT " + COLUMNS + " FROM projects WHERE id = :id")
+                .param("id", projectId)
+                .query(ProjectServiceImpl::map)
+                .optional()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Project not found: " + projectId));
+    }
+
+    @Override
     public List<ProjectResponse> findAll() {
         return jdbc.sql("SELECT " + COLUMNS + " FROM projects ORDER BY created_at DESC, id DESC")
                 .query(ProjectServiceImpl::map)

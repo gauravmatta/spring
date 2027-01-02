@@ -21,6 +21,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.springimplant.dtos.SegmentKind;
 import com.springimplant.service.ScriptService;
 
 @WebMvcTest(ScriptController.class)
@@ -40,6 +41,38 @@ class ScriptControllerTest {
                         .content("{\"song\":\"Tujhko\",\"movie\":\"Cocktail 2\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.script").value("Namaste RagMala!"));
+    }
+
+    @Test
+    void generateSegmentReturnsScript() throws Exception {
+        when(scriptService.generateSegment(1, SegmentKind.OPENING)).thenReturn("Welcome to the show!");
+
+        mockMvc.perform(post("/api/scripts/generate-segment").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"projectId\":1,\"kind\":\"OPENING\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.script").value("Welcome to the show!"));
+    }
+
+    @Test
+    void generateSegmentRejectsUnknownKindAndMissingProject() throws Exception {
+        mockMvc.perform(post("/api/scripts/generate-segment").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"projectId\":1,\"kind\":\"MIDDLE\"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/scripts/generate-segment").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"kind\":\"CLOSING\"}"))
+                .andExpect(status().isBadRequest());
+
+        verify(scriptService, never()).generateSegment(anyLong(), any());
+    }
+
+    @Test
+    void generateSegmentWithoutDescriptionIsBadRequest() throws Exception {
+        when(scriptService.generateSegment(1, SegmentKind.CLOSING))
+                .thenThrow(new ResponseStatusException(HttpStatus.BAD_REQUEST, "Add a description first"));
+
+        mockMvc.perform(post("/api/scripts/generate-segment").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"projectId\":1,\"kind\":\"CLOSING\"}"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

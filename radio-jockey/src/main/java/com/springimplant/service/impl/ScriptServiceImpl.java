@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -28,7 +29,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.springimplant.constants.AiConstants;
 import com.springimplant.constants.ScriptConstants;
 import com.springimplant.dtos.AiScriptResponse;
+import com.springimplant.dtos.ProjectResponse;
 import com.springimplant.dtos.ProjectSongRef;
+import com.springimplant.dtos.SegmentKind;
 import com.springimplant.service.ProjectService;
 import com.springimplant.service.ScriptService;
 
@@ -80,11 +83,29 @@ public class ScriptServiceImpl implements ScriptService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Song name and movie name are required");
         }
 
+        return askAi(AiConstants.SCRIPT_PATH, Map.of("song", songName.trim(), "movie", movieName.trim()));
+    }
+
+    @Override
+    public String generateSegment(long projectId, SegmentKind kind) {
+        ProjectResponse project = projectService.findById(projectId);
+        if (!StringUtils.hasText(project.description())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Add a description to the project first; the speech is written from it");
+        }
+        return askAi(AiConstants.SEGMENT_PATH, Map.of(
+                "kind", kind.name().toLowerCase(Locale.ROOT),
+                "project", project.name(),
+                "description", project.description().trim()));
+    }
+
+    /** Posts a request to the ai-service and returns the script it wrote. */
+    private String askAi(String path, Map<String, String> body) {
         AiScriptResponse response;
         try {
             response = aiClient.post()
-                    .uri(AiConstants.SCRIPT_PATH)
-                    .body(Map.of("song", songName.trim(), "movie", movieName.trim()))
+                    .uri(path)
+                    .body(body)
                     .retrieve()
                     .body(AiScriptResponse.class);
         } catch (RestClientResponseException e) {

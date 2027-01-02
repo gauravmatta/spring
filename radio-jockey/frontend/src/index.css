@@ -504,3 +504,11 @@ td audio {
   min-width: 220px;
   height: 36px;
 }
+
+.sub-tabs {
+  margin: 1rem 0 0.5rem;
+}
+
+[hidden] {
+  display: none !important;
+}

@@ -37,6 +37,11 @@ export function generateScript(song, movie) {
   return postJson("/api/scripts/generate", { song, movie });
 }
 
+/** Drafts a project's opening or closing speech from its description; kind is "OPENING" or "CLOSING". */
+export function generateSegment(projectId, kind) {
+  return postJson("/api/scripts/generate-segment", { projectId, kind });
+}
+
 export function saveScript(projectSongId, script) {
   return postJson("/api/scripts/save", { projectSongId, script });
 }
