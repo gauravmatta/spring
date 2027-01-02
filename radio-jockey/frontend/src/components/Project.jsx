@@ -4,15 +4,12 @@ import ProjectDetail from "./ProjectDetail.jsx";
 
 const MAX_NAME = 100;
 const MAX_DESCRIPTION = 1000;
-const MAX_SPEECH = 5000;
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 export default function Project() {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [opening, setOpening] = useState("");
-  const [closing, setClosing] = useState("");
   const [status, setStatus] = useState("idle"); // idle | saving | done | error
   const [error, setError] = useState("");
   const [created, setCreated] = useState(null);
@@ -43,13 +40,11 @@ export default function Project() {
     setStatus("saving");
     setError("");
     try {
-      const project = await createProject(name.trim(), description.trim(), opening.trim(), closing.trim());
+      const project = await createProject(name.trim(), description.trim());
       setCreated(project);
       setStatus("done");
       setName("");
       setDescription("");
-      setOpening("");
-      setClosing("");
       setProjects((current) => [project, ...(current ?? [])]);
     } catch (err) {
       setError(err.message);
@@ -75,7 +70,7 @@ export default function Project() {
     <>
       <section className="card">
         <h2>Project</h2>
-        <p className="hint">Give your project a name. The description, opening and closing speeches are optional.</p>
+        <p className="hint">Give your project a name. The description is optional.</p>
 
         <form onSubmit={submit} className="project-form">
           <label>
@@ -93,28 +88,6 @@ export default function Project() {
           <label>
             <span>Description</span>
             <textarea rows={4} value={description} maxLength={MAX_DESCRIPTION} onChange={edit(setDescription)} />
-          </label>
-
-          <label>
-            <span>Opening</span>
-            <textarea
-              rows={5}
-              value={opening}
-              maxLength={MAX_SPEECH}
-              placeholder="What the radio jockey says to open the show"
-              onChange={edit(setOpening)}
-            />
-          </label>
-
-          <label>
-            <span>Closing</span>
-            <textarea
-              rows={5}
-              value={closing}
-              maxLength={MAX_SPEECH}
-              placeholder="What the radio jockey says to close the show"
-              onChange={edit(setClosing)}
-            />
           </label>
 
           <div className="form-actions">

@@ -34,8 +34,7 @@ public class ProjectController {
 
     @PostMapping
     public ResponseEntity<ProjectResponse> create(@Valid @RequestBody CreateProjectRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(projectService.create(request.name(), request.description(),
-                request.opening(), request.closing()));
+        return ResponseEntity.status(HttpStatus.CREATED).body(projectService.create(request.name(), request.description()));
     }
 
     @GetMapping

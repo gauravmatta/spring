@@ -29,15 +29,12 @@ public class ProjectServiceImpl implements ProjectService {
     }
 
     @Override
-    public ProjectResponse create(String name, String description, String opening, String closing) {
+    public ProjectResponse create(String name, String description) {
         String cleanName = name.trim();
         try {
-            return jdbc.sql("INSERT INTO projects (name, description, opening, closing) "
-                            + "VALUES (:name, :description, :opening, :closing) RETURNING " + COLUMNS)
+            return jdbc.sql("INSERT INTO projects (name, description) VALUES (:name, :description) RETURNING " + COLUMNS)
                     .param("name", cleanName)
                     .param("description", blankToNull(description))
-                    .param("opening", blankToNull(opening))
-                    .param("closing", blankToNull(closing))
                     .query(ProjectServiceImpl::map)
                     .single();
         } catch (DuplicateKeyException e) {

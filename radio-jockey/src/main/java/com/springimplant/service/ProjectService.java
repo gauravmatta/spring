@@ -10,11 +10,11 @@ public interface ProjectService {
 
     /**
      * Saves a new project. The name is trimmed and must be unique, ignoring letter case. The
-     * description and the opening and closing speeches are optional; blank values are stored as empty.
+     * description is optional; a blank value is stored as empty.
      *
      * @throws org.springframework.web.server.ResponseStatusException 409 when the name is already taken
      */
-    ProjectResponse create(String name, String description, String opening, String closing);
+    ProjectResponse create(String name, String description);
 
     /**
      * Replaces a project's opening and closing speeches. A blank or null value clears that speech.

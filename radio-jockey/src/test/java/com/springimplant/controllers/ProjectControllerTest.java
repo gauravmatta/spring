@@ -37,18 +37,14 @@ class ProjectControllerTest {
 
     @Test
     void createReturnsCreatedProject() throws Exception {
-        when(projectService.create("Morning Show", "Weekday 7am", "Good morning!", "See you tomorrow"))
-                .thenReturn(new ProjectResponse(1, "Morning Show", "Weekday 7am", "Good morning!", "See you tomorrow",
-                        OffsetDateTime.now()));
+        when(projectService.create("Morning Show", "Weekday 7am"))
+                .thenReturn(new ProjectResponse(1, "Morning Show", "Weekday 7am", null, null, OffsetDateTime.now()));
 
         mockMvc.perform(post("/api/projects").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\":\"Morning Show\",\"description\":\"Weekday 7am\","
-                                + "\"opening\":\"Good morning!\",\"closing\":\"See you tomorrow\"}"))
+                        .content("{\"name\":\"Morning Show\",\"description\":\"Weekday 7am\"}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").value(1))
-                .andExpect(jsonPath("$.name").value("Morning Show"))
-                .andExpect(jsonPath("$.opening").value("Good morning!"))
-                .andExpect(jsonPath("$.closing").value("See you tomorrow"));
+                .andExpect(jsonPath("$.name").value("Morning Show"));
     }
 
     @Test
@@ -57,7 +53,7 @@ class ProjectControllerTest {
                         .content("{\"name\":\"  \"}"))
                 .andExpect(status().isBadRequest());
 
-        verify(projectService, never()).create(any(), any(), any(), any());
+        verify(projectService, never()).create(any(), any());
     }
 
     @Test
@@ -69,7 +65,7 @@ class ProjectControllerTest {
 
     @Test
     void createWithDuplicateNameIsConflict() throws Exception {
-        when(projectService.create(any(), any(), any(), any()))
+        when(projectService.create(any(), any()))
                 .thenThrow(new ResponseStatusException(HttpStatus.CONFLICT, "already exists"));
 
         mockMvc.perform(post("/api/projects").contentType(MediaType.APPLICATION_JSON)
