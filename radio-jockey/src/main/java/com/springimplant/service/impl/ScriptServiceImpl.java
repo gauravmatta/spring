@@ -14,8 +14,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.http.client.ClientHttpRequestExecution;
+import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -51,7 +54,8 @@ public class ScriptServiceImpl implements ScriptService {
                              @Value("${app.ai.base-url}") String aiBaseUrl,
                              @Value("${app.ai.read-timeout}") Duration readTimeout,
                              @Value("${app.script.dir}") String scriptDir) {
-        this(builder.baseUrl(aiBaseUrl).requestFactory(http11Factory(readTimeout)).build(),
+        this(builder.baseUrl(aiBaseUrl).requestFactory(http11Factory(readTimeout))
+                        .requestInterceptor(ScriptServiceImpl::logExternalCall).build(),
                 projectService, scriptDir);
     }
 
@@ -60,6 +64,13 @@ public class ScriptServiceImpl implements ScriptService {
         this.aiClient = aiClient;
         this.projectService = projectService;
         this.scriptDir = Path.of(scriptDir).toAbsolutePath().normalize();
+    }
+
+    /** Logs every call this app makes to another service, such as the ai-service, then lets it go ahead. */
+    private static ClientHttpResponse logExternalCall(HttpRequest request, byte[] body,
+                                                      ClientHttpRequestExecution execution) throws IOException {
+        log.info("[EXTERNAL] {} {}", request.getMethod(), request.getURI());
+        return execution.execute(request, body);
     }
 
     /**

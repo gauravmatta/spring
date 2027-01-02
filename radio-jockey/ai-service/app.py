@@ -10,6 +10,7 @@ Run:  .venv/bin/uvicorn app:app --host 127.0.0.1 --port 8001
 Needs Ollama running with the model pulled:  ollama pull gemma4:12b
 """
 
+import logging
 import os
 
 import httpx
@@ -25,6 +26,9 @@ OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "gemma4:12b")
 # A 12B model on a small GPU can take minutes for a full script.
 OLLAMA_TIMEOUT_SECONDS = float(os.getenv("OLLAMA_TIMEOUT_SECONDS", "300"))
 TEMPERATURE = float(os.getenv("OLLAMA_TEMPERATURE", "0.8"))
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+log = logging.getLogger("ragmala")
 
 app = FastAPI(title="RagMala AI service")
 
@@ -47,6 +51,7 @@ class ScriptResponse(BaseModel):
 
 def ollama_chat(messages: list[dict]) -> str:
     """Sends a chat to Ollama and returns the reply text. Raises HTTPException on failure."""
+    log.info("[EXTERNAL] POST %s (model %s)", f"{OLLAMA_URL}/api/chat", OLLAMA_MODEL)
     try:
         res = httpx.post(
             f"{OLLAMA_URL}/api/chat",

@@ -1,4 +1,10 @@
+/** Logs each call the UI makes to the backend, so the browser console shows which endpoints are hit. */
+function logCall(method, url) {
+  console.info(`[API] ${method} ${url}`);
+}
+
 async function request(url, options) {
+  logCall(options?.method ?? "GET", url);
   const res = await fetch(url, options);
   const data = await res.json().catch(() => null);
   if (!res.ok) {
@@ -49,6 +55,7 @@ export function saveScript(projectSongId, script) {
 /** Returns the saved script text, or null when none has been saved for this project song yet. */
 export async function getSavedScript(projectSongId) {
   const params = new URLSearchParams({ projectSongId });
+  logCall("GET", `/api/scripts?${params}`);
   const res = await fetch(`/api/scripts?${params}`);
   if (res.status === 404) return null;
   const data = await res.json().catch(() => null);
