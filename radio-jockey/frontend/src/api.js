@@ -53,8 +53,16 @@ export async function getSavedScript(projectSongId) {
   return data.script;
 }
 
-export function createProject(name, description) {
-  return postJson("/api/projects", { name, description });
+export function createProject(name, description, opening, closing) {
+  return postJson("/api/projects", { name, description, opening, closing });
+}
+
+export function updateProjectSpeeches(projectId, opening, closing) {
+  return request(`/api/projects/${projectId}/speeches`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ opening, closing }),
+  });
 }
 
 export function listProjects() {

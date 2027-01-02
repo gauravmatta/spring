@@ -1,9 +1,65 @@
 import { useEffect, useMemo, useState } from "react";
-import { addProjectSongs, listProjectSongs, listSongs } from "../api.js";
+import { addProjectSongs, listProjectSongs, listSongs, updateProjectSpeeches } from "../api.js";
 import { searchSongs } from "../songSearch.js";
 import ScriptPanel from "./ScriptPanel.jsx";
 
-export default function ProjectDetail({ project, onBack }) {
+const MAX_SPEECH = 5000;
+
+/** Edit and save the opening and closing speech of one project. */
+function Speeches({ project, onUpdated }) {
+  const [opening, setOpening] = useState(project.opening ?? "");
+  const [closing, setClosing] = useState(project.closing ?? "");
+  const [phase, setPhase] = useState("idle"); // idle | saving | saved | error
+  const [error, setError] = useState("");
+
+  const dirty = opening.trim() !== (project.opening ?? "") || closing.trim() !== (project.closing ?? "");
+
+  function edit(setter) {
+    return (event) => {
+      setter(event.target.value);
+      if (phase !== "saving") setPhase("idle");
+    };
+  }
+
+  async function save(event) {
+    event.preventDefault();
+    setPhase("saving");
+    setError("");
+    try {
+      const updated = await updateProjectSpeeches(project.id, opening.trim(), closing.trim());
+      setOpening(updated.opening ?? "");
+      setClosing(updated.closing ?? "");
+      onUpdated(updated);
+      setPhase("saved");
+    } catch (err) {
+      setError(err.message);
+      setPhase("error");
+    }
+  }
+
+  return (
+    <form onSubmit={save} className="project-form">
+      <h3 className="section-title">Opening and closing</h3>
+      <label>
+        <span>Opening</span>
+        <textarea rows={5} value={opening} maxLength={MAX_SPEECH} onChange={edit(setOpening)} />
+      </label>
+      <label>
+        <span>Closing</span>
+        <textarea rows={5} value={closing} maxLength={MAX_SPEECH} onChange={edit(setClosing)} />
+      </label>
+      <div className="form-actions">
+        <button type="submit" disabled={!dirty || phase === "saving"}>
+          {phase === "saving" ? "Saving…" : "Save speeches"}
+        </button>
+      </div>
+      {phase === "error" && <p className="message error">{error}</p>}
+      {phase === "saved" && <p className="message success">Opening and closing saved.</p>}
+    </form>
+  );
+}
+
+export default function ProjectDetail({ project, onBack, onUpdated }) {
   const [projectSongs, setProjectSongs] = useState(null);
   const [allSongs, setAllSongs] = useState(null);
   const [error, setError] = useState("");
@@ -81,6 +137,8 @@ export default function ProjectDetail({ project, onBack }) {
         </div>
         {project.description && <p className="project-description">{project.description}</p>}
         {error && <p className="message error">{error}</p>}
+
+        <Speeches project={project} onUpdated={onUpdated} />
 
         <h3 className="section-title">Songs in this project</h3>
         {projectSongs === null && !error && <p className="hint">Loading…</p>}

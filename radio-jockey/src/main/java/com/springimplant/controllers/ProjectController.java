@@ -7,6 +7,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -16,6 +17,7 @@ import com.springimplant.dtos.AddProjectSongsRequest;
 import com.springimplant.dtos.CreateProjectRequest;
 import com.springimplant.dtos.ProjectResponse;
 import com.springimplant.dtos.ProjectSongResponse;
+import com.springimplant.dtos.UpdateProjectSpeechesRequest;
 import com.springimplant.service.ProjectService;
 
 import jakarta.validation.Valid;
@@ -32,12 +34,19 @@ public class ProjectController {
 
     @PostMapping
     public ResponseEntity<ProjectResponse> create(@Valid @RequestBody CreateProjectRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(projectService.create(request.name(), request.description()));
+        return ResponseEntity.status(HttpStatus.CREATED).body(projectService.create(request.name(), request.description(),
+                request.opening(), request.closing()));
     }
 
     @GetMapping
     public List<ProjectResponse> list() {
         return projectService.findAll();
+    }
+
+    @PutMapping(ProjectConstants.SPEECHES_PATH)
+    public ProjectResponse updateSpeeches(@PathVariable long id,
+            @Valid @RequestBody UpdateProjectSpeechesRequest request) {
+        return projectService.updateSpeeches(id, request.opening(), request.closing());
     }
 
     @GetMapping(ProjectConstants.SONGS_PATH)

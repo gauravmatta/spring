@@ -20,7 +20,7 @@ import com.springimplant.service.ProjectService;
 @Service
 public class ProjectServiceImpl implements ProjectService {
 
-    private static final String COLUMNS = "id, name, description, created_at";
+    private static final String COLUMNS = "id, name, description, opening, closing, created_at";
 
     private final JdbcClient jdbc;
 
@@ -29,18 +29,31 @@ public class ProjectServiceImpl implements ProjectService {
     }
 
     @Override
-    public ProjectResponse create(String name, String description) {
+    public ProjectResponse create(String name, String description, String opening, String closing) {
         String cleanName = name.trim();
-        String cleanDescription = description == null || description.isBlank() ? null : description.trim();
         try {
-            return jdbc.sql("INSERT INTO projects (name, description) VALUES (:name, :description) RETURNING " + COLUMNS)
+            return jdbc.sql("INSERT INTO projects (name, description, opening, closing) "
+                            + "VALUES (:name, :description, :opening, :closing) RETURNING " + COLUMNS)
                     .param("name", cleanName)
-                    .param("description", cleanDescription)
+                    .param("description", blankToNull(description))
+                    .param("opening", blankToNull(opening))
+                    .param("closing", blankToNull(closing))
                     .query(ProjectServiceImpl::map)
                     .single();
         } catch (DuplicateKeyException e) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "A project named \"" + cleanName + "\" already exists");
         }
+    }
+
+    @Override
+    public ProjectResponse updateSpeeches(long projectId, String opening, String closing) {
+        return jdbc.sql("UPDATE projects SET opening = :opening, closing = :closing WHERE id = :id RETURNING " + COLUMNS)
+                .param("id", projectId)
+                .param("opening", blankToNull(opening))
+                .param("closing", blankToNull(closing))
+                .query(ProjectServiceImpl::map)
+                .optional()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Project not found: " + projectId));
     }
 
     @Override
@@ -109,8 +122,12 @@ public class ProjectServiceImpl implements ProjectService {
                 .list();
     }
 
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+
     private static ProjectResponse map(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
         return new ProjectResponse(rs.getLong("id"), rs.getString("name"), rs.getString("description"),
-                rs.getObject("created_at", OffsetDateTime.class));
+                rs.getString("opening"), rs.getString("closing"), rs.getObject("created_at", OffsetDateTime.class));
     }
 }
