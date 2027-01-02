@@ -228,7 +228,7 @@ export default function TopCharts() {
   let note = null
   if (!options.loaded) note = 'Loading strikes…'
   else if (options.error) note = `Strikes unavailable: ${options.error}`
-  else if (options.contracts.length === 0) note = 'No NSE option chain for this index'
+  else if (options.contracts.length === 0) note = 'No option chain for this index'
   else if (options.expiry) note = `Expiry ${options.expiry}`
 
   const closes = data?.closes ?? NO_CLOSES

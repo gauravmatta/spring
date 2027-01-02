@@ -202,17 +202,20 @@ public class OptionsController {
 
 	/**
 	 * Near-the-money calls and puts of an index for its nearest expiry, to pick from for a premium chart.
-	 * Empty for Sensex, which has no NSE option chain.
+	 * Nifty and Bank Nifty come from NSE; Sensex comes from BSE, which lists its options.
 	 */
 	@GetMapping(APIConstants.OPTIONS_INDEX_CONTRACTS)
 	public IndexContracts contracts(@PathVariable String index) {
 		IndexQuoteService.Index meta = findIndex(index);
 		String key = index.toLowerCase();
-		if (meta.nseSymbol() == null) {
+		if (meta.nseSymbol() == null && meta.bseScripCode() == null) {
 			return new IndexContracts(key, null, List.of());
 		}
+		String exchange = meta.nseSymbol() != null ? "NSE" : "BSE";
 		try {
-			OptionChain chain = quotes.getIndexOptionChain(meta.nseSymbol(), null);
+			OptionChain chain = meta.nseSymbol() != null
+					? quotes.getIndexOptionChain(meta.nseSymbol(), null)
+					: bse.getOptionChain(meta.bseScripCode(), null);
 			int step = meta.strikeStep();
 			int atm = (int) (Math.round(chain.underlyingValue() / step) * step);
 			List<Contract> contracts = new ArrayList<>();
@@ -228,7 +231,7 @@ public class OptionsController {
 		}
 		catch (IOException | RuntimeException e) {
 			throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-					"Could not fetch " + meta.nseSymbol() + " option contracts from NSE: " + e.getMessage(), e);
+					"Could not fetch " + index + " option contracts from " + exchange + ": " + e.getMessage(), e);
 		}
 	}
 
