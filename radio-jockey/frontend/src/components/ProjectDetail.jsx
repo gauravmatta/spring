@@ -3,6 +3,7 @@ import { addProjectSongs, listProjectSongs, listSongs } from "../api.js";
 import { searchSongs } from "../songSearch.js";
 import ScriptPanel from "./ScriptPanel.jsx";
 import SegmentPanel from "./SegmentPanel.jsx";
+import SongScripts from "./SongScripts.jsx";
 import VoicePanel from "./VoicePanel.jsx";
 
 const SUB_TABS = [
@@ -138,13 +139,20 @@ export default function ProjectDetail({ project, onBack, onUpdated }) {
           <p className="hint">
             Write the speeches that open and close the show. The AI drafts them
             from the project description; edit the text, then approve it to
-            save.
+            save. The song scripts in between are written on the Songs tab.
           </p>
           <SegmentPanel
             key={`opening-${project.id}`}
             project={project}
             kind="OPENING"
             onUpdated={onUpdated}
+          />
+          <SongScripts
+            songs={projectSongs}
+            onOpenSong={(id) => {
+              setScriptFor(id);
+              setSubTab("songs");
+            }}
           />
           <SegmentPanel
             key={`closing-${project.id}`}
@@ -211,6 +219,11 @@ export default function ProjectDetail({ project, onBack, onUpdated }) {
               projectSongId={scriptSong.id}
               song={scriptSong.name}
               movie={scriptSong.movie}
+              onSaved={(id, script) =>
+                setProjectSongs((current) =>
+                  current?.map((s) => (s.id === id ? { ...s, script } : s)),
+                )
+              }
             />
           )}
         </div>

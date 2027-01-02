@@ -528,3 +528,36 @@ td audio {
   min-width: 220px;
   height: 36px;
 }
+
+.song-scripts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.song-scripts li {
+  padding: 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.song-script-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.song-script-heading button {
+  margin: 0 0 0 auto;
+}
+
+.song-script-text {
+  margin: 0.5rem 0 0;
+  white-space: pre-wrap;
+  line-height: 1.5;
+}

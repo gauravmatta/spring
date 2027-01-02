@@ -165,12 +165,12 @@ public class ProjectServiceImpl implements ProjectService {
     }
 
     private List<ProjectSongResponse> songsOf(long projectId) {
-        return jdbc.sql("SELECT ps.id, s.id AS song_id, s.name, s.movie FROM project_songs ps "
+        return jdbc.sql("SELECT ps.id, s.id AS song_id, s.name, s.movie, ps.script FROM project_songs ps "
                         + "JOIN songs s ON s.id = ps.song_id WHERE ps.project_id = :projectId "
                         + "ORDER BY ps.added_at, ps.id")
                 .param("projectId", projectId)
                 .query((rs, row) -> new ProjectSongResponse(rs.getLong("id"), rs.getLong("song_id"),
-                        rs.getString("name"), rs.getString("movie")))
+                        rs.getString("name"), rs.getString("movie"), rs.getString("script")))
                 .list();
     }
 

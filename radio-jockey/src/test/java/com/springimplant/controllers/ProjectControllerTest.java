@@ -147,14 +147,15 @@ class ProjectControllerTest {
 
     @Test
     void listSongsReturnsProjectSongs() throws Exception {
-        when(projectService.findSongs(1)).thenReturn(List.of(new ProjectSongResponse(11, 5, "Tum Hi Ho", "Aashiqui 2")));
+        when(projectService.findSongs(1)).thenReturn(List.of(new ProjectSongResponse(11, 5, "Tum Hi Ho", "Aashiqui 2", "Saved script")));
 
         mockMvc.perform(get("/api/projects/1/songs"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(11))
                 .andExpect(jsonPath("$[0].songId").value(5))
                 .andExpect(jsonPath("$[0].name").value("Tum Hi Ho"))
-                .andExpect(jsonPath("$[0].movie").value("Aashiqui 2"));
+                .andExpect(jsonPath("$[0].movie").value("Aashiqui 2"))
+                .andExpect(jsonPath("$[0].script").value("Saved script"));
     }
 
     @Test
@@ -167,8 +168,8 @@ class ProjectControllerTest {
     @Test
     void addSongsReturnsUpdatedSongs() throws Exception {
         when(projectService.addSongs(1, List.of(5L, 6L))).thenReturn(List.of(
-                new ProjectSongResponse(11, 5, "Tum Hi Ho", "Aashiqui 2"),
-                new ProjectSongResponse(12, 6, "Kabira", "Yeh Jawaani Hai Deewani")));
+                new ProjectSongResponse(11, 5, "Tum Hi Ho", "Aashiqui 2", null),
+                new ProjectSongResponse(12, 6, "Kabira", "Yeh Jawaani Hai Deewani", null)));
 
         mockMvc.perform(post("/api/projects/1/songs").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"songIds\":[5,6]}"))

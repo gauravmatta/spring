@@ -5,7 +5,7 @@ import { generateScript, getSavedScript, saveScript } from "../api.js";
  * Generate, review and approve a radio jockey script for one song.
  * Nothing is written to disk until the user clicks "Approve & save".
  */
-export default function ScriptPanel({ projectSongId, song, movie }) {
+export default function ScriptPanel({ projectSongId, song, movie, onSaved }) {
   const [saved, setSaved] = useState(null); // script already on disk, or null
   const [draft, setDraft] = useState(""); // text in the editor
   const [phase, setPhase] = useState("loading"); // loading | idle | generating | saving
@@ -58,6 +58,7 @@ export default function ScriptPanel({ projectSongId, song, movie }) {
       await saveScript(projectSongId, draft);
       setSaved(draft.trim());
       setDraft(draft.trim());
+      onSaved?.(projectSongId, draft.trim());
       setNotice("Script saved.");
     } catch (err) {
       setError(err.message);
