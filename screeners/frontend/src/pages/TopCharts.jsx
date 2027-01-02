@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
 import LineChart, { CHART_TYPES, EMA_COLORS, EMA_PERIODS, MAX_SIGNAL_LABELS, TREND_COLORS } from '../components/LineChart.jsx'
-import RefreshSelect from '../components/RefreshSelect.jsx'
 import { ema, signalPanel, trendIndicator } from '../utils/trendIndicator.js'
 import { tradeLevels } from '../utils/tradeLevels.js'
 import { alignInZone, entryRuns, MAX_ENTRY_RUNS } from '../utils/buyingZone.js'
@@ -138,10 +137,16 @@ function useUnderlying(indexKey, timeframe, active) {
 }
 
 export default function TopCharts() {
-  const [timeframe, setTimeframe] = useState(5)
   const [indexKey, setIndexKey] = useState(INDICES[0].key)
   // Identifier of the chosen option contract; empty charts the index itself.
   const [contract, setContract] = useState('')
+  // The candle size the user picked. 10-second candles are a number of seconds, not minutes, so `timeframe` is the
+  // size in minutes that the index chart and all the minute-based maths use, and `candleSeconds` is set only for a
+  // 10-second pick on an option contract.
+  const [pick, setPick] = useState(1)
+  const candleSeconds = pick === SECONDS_CANDLE && contract ? SECONDS_CANDLE : 0
+  const timeframe = pick === SECONDS_CANDLE ? 1 : pick
+  const candleLabel = candleSeconds ? '10-second' : `${timeframe}-minute`
   const [chartType, setChartType] = useState(CHART_TYPES[0].key)
   // Moving-average period of the buying zone; 0 hides it.
   // Buying-zone method: 'ma9', 'ma20', 'ma50', 'fib' or 'cup'; '' hides it.
@@ -168,6 +173,7 @@ export default function TopCharts() {
     const controller = new AbortController()
     const params = new URLSearchParams({ timeframe: String(timeframe) })
     if (contract) params.set('contract', contract)
+    if (candleSeconds) params.set('seconds', String(candleSeconds))
     // Clear the old series so a switch never briefly shows the previous chart under the new name.
     setData(null)
     setError(null)
@@ -200,7 +206,7 @@ export default function TopCharts() {
       controller.abort()
       clearInterval(timer)
     }
-  }, [indexKey, timeframe, contract])
+  }, [indexKey, timeframe, contract, candleSeconds])
 
   const changeIndex = (key) => {
     setIndexKey(key)
@@ -340,7 +346,19 @@ export default function TopCharts() {
 
   return (
     <main className="page">
-      <RefreshSelect value={timeframe} onChange={setTimeframe} options={TIMEFRAME_OPTIONS_MIN} label="Candle size" />
+      <div className="toolbar">
+        <label>
+          Candle size{' '}
+          <select value={pick} onChange={(e) => setPick(Number(e.target.value))}>
+            <option value={SECONDS_CANDLE}>10 seconds (option contract only)</option>
+            {TIMEFRAME_OPTIONS_MIN.map((m) => (
+              <option key={m} value={m}>
+                {m} {m === 1 ? 'minute' : 'minutes'}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
       <h1 className="page-title">Charts</h1>
 
       <section className="column chart-card">
@@ -471,8 +489,9 @@ export default function TopCharts() {
               {selected && (
                 <span className={selected.side === 'CE' ? 'chg up' : 'chg down'}> {selected.label}</span>
               )}{' '}
-              · {selected ? 'Premium' : 'Index'} · {timeframe}-minute candles · High {fmt(Math.max(...closes))} · Low{' '}
+              · {selected ? 'Premium' : 'Index'} · {candleLabel} candles · High {fmt(Math.max(...closes))} · Low{' '}
               {fmt(Math.min(...closes))}
+              {pick === SECONDS_CANDLE && !selected && ' · 10-second candles need an option contract; showing 1-minute'}
             </p>
             {chartType === 'candlestick' && !data.candles?.length && (
               <p className="banner warning">
@@ -480,7 +499,7 @@ export default function TopCharts() {
                 candlestick support.
               </p>
             )}
-            <LineChart values={closes} candles={data.candles} type={chartType} zone={zone} entries={runs} indicator={indicator} emaLines={emaLines} levels={levels} viewKey={`${indexKey}|${contract}|${timeframe}`} />
+            <LineChart values={closes} candles={data.candles} type={chartType} zone={zone} entries={runs} indicator={indicator} emaLines={emaLines} levels={levels} viewKey={`${indexKey}|${contract}|${timeframe}|${candleSeconds}`} />
             {recs && (
               <div className="signal-panel">
                 <div className="signal-row">
