@@ -38,7 +38,7 @@ class ProjectControllerTest {
     @Test
     void createReturnsCreatedProject() throws Exception {
         when(projectService.create("Morning Show", "Weekday 7am"))
-                .thenReturn(new ProjectResponse(1, "Morning Show", "Weekday 7am", null, null, OffsetDateTime.now()));
+                .thenReturn(new ProjectResponse(1, "Morning Show", "Weekday 7am", null, null, null, OffsetDateTime.now()));
 
         mockMvc.perform(post("/api/projects").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Morning Show\",\"description\":\"Weekday 7am\"}"))
@@ -76,8 +76,8 @@ class ProjectControllerTest {
     @Test
     void listReturnsProjects() throws Exception {
         when(projectService.findAll()).thenReturn(List.of(
-                new ProjectResponse(2, "B", null, null, null, OffsetDateTime.now()),
-                new ProjectResponse(1, "A", "first", null, null, OffsetDateTime.now())));
+                new ProjectResponse(2, "B", null, null, null, null, OffsetDateTime.now()),
+                new ProjectResponse(1, "A", "first", null, null, null, OffsetDateTime.now())));
 
         mockMvc.perform(get("/api/projects"))
                 .andExpect(status().isOk())
@@ -88,7 +88,7 @@ class ProjectControllerTest {
     @Test
     void updateSpeechesReturnsUpdatedProject() throws Exception {
         when(projectService.updateSpeeches(1, "Hello", "Bye"))
-                .thenReturn(new ProjectResponse(1, "A", null, "Hello", "Bye", OffsetDateTime.now()));
+                .thenReturn(new ProjectResponse(1, "A", null, "Hello", "Bye", null, OffsetDateTime.now()));
 
         mockMvc.perform(put("/api/projects/1/speeches").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"opening\":\"Hello\",\"closing\":\"Bye\"}"))
@@ -103,6 +103,36 @@ class ProjectControllerTest {
                 .thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "missing"));
 
         mockMvc.perform(put("/api/projects/9/speeches").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void updateVoiceReturnsUpdatedProject() throws Exception {
+        when(projectService.updateVoice(1, "Voice_1.mp3"))
+                .thenReturn(new ProjectResponse(1, "A", null, null, null, "Voice_1.mp3", OffsetDateTime.now()));
+
+        mockMvc.perform(put("/api/projects/1/voice").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"voice\":\"Voice_1.mp3\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.voice").value("Voice_1.mp3"));
+    }
+
+    @Test
+    void updateVoiceWithUnknownSampleIsBadRequest() throws Exception {
+        when(projectService.updateVoice(1, "nope.mp3"))
+                .thenThrow(new ResponseStatusException(HttpStatus.BAD_REQUEST, "Voice sample not found: nope.mp3"));
+
+        mockMvc.perform(put("/api/projects/1/voice").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"voice\":\"nope.mp3\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void updateVoiceOfMissingProjectIsNotFound() throws Exception {
+        when(projectService.updateVoice(9, null))
+                .thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "missing"));
+
+        mockMvc.perform(put("/api/projects/9/voice").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isNotFound());
     }
 

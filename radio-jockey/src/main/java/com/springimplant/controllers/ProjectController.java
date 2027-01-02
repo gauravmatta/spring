@@ -18,6 +18,7 @@ import com.springimplant.dtos.CreateProjectRequest;
 import com.springimplant.dtos.ProjectResponse;
 import com.springimplant.dtos.ProjectSongResponse;
 import com.springimplant.dtos.UpdateProjectSpeechesRequest;
+import com.springimplant.dtos.UpdateProjectVoiceRequest;
 import com.springimplant.service.ProjectService;
 
 import jakarta.validation.Valid;
@@ -46,6 +47,11 @@ public class ProjectController {
     public ProjectResponse updateSpeeches(@PathVariable long id,
             @Valid @RequestBody UpdateProjectSpeechesRequest request) {
         return projectService.updateSpeeches(id, request.opening(), request.closing());
+    }
+
+    @PutMapping(ProjectConstants.VOICE_PATH)
+    public ProjectResponse updateVoice(@PathVariable long id, @Valid @RequestBody UpdateProjectVoiceRequest request) {
+        return projectService.updateVoice(id, request.voice());
     }
 
     @GetMapping(ProjectConstants.SONGS_PATH)

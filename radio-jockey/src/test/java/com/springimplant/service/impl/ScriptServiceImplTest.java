@@ -70,7 +70,7 @@ class ScriptServiceImplTest {
 
     @Test
     void generatesSegmentFromProjectNameAndDescription() {
-        when(projectService.findById(1)).thenReturn(new ProjectResponse(1, "New Year 2026", " Party hits ", null, null,
+        when(projectService.findById(1)).thenReturn(new ProjectResponse(1, "New Year 2026", " Party hits ", null, null, null,
                 java.time.OffsetDateTime.now()));
         server.expect(requestTo("http://ai.test/segment"))
                 .andExpect(method(HttpMethod.POST))
@@ -83,7 +83,7 @@ class ScriptServiceImplTest {
 
     @Test
     void segmentNeedsAProjectDescriptionAndNeverCallsAi() {
-        when(projectService.findById(2)).thenReturn(new ProjectResponse(2, "Empty", "  ", null, null,
+        when(projectService.findById(2)).thenReturn(new ProjectResponse(2, "Empty", "  ", null, null, null,
                 java.time.OffsetDateTime.now()));
 
         ResponseStatusException e = assertThrows(ResponseStatusException.class,
@@ -103,7 +103,7 @@ class ScriptServiceImplTest {
 
     @Test
     void segmentSurfacesAiServiceFailure() {
-        when(projectService.findById(1)).thenReturn(new ProjectResponse(1, "A", "B", null, null,
+        when(projectService.findById(1)).thenReturn(new ProjectResponse(1, "A", "B", null, null, null,
                 java.time.OffsetDateTime.now()));
         server.expect(requestTo("http://ai.test/segment"))
                 .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE).contentType(MediaType.APPLICATION_JSON)

@@ -512,3 +512,19 @@ td audio {
 [hidden] {
   display: none !important;
 }
+
+.voice-table td:first-child,
+.voice-table th:first-child {
+  width: 2.5rem;
+}
+
+.voice-table tr.selected td {
+  background: var(--bg);
+  font-weight: 600;
+}
+
+.voice-table audio {
+  width: 100%;
+  min-width: 220px;
+  height: 36px;
+}

@@ -25,6 +25,17 @@ public interface ProjectService {
     ProjectResponse updateSpeeches(long projectId, String opening, String closing);
 
     /**
+     * Sets the voice used to generate the project's episode. Only one voice can be chosen; choosing
+     * another replaces it, and a blank or null value clears it.
+     *
+     * @param voice file name of an uploaded voice sample
+     * @return the updated project
+     * @throws org.springframework.web.server.ResponseStatusException 404 when the project does not
+     *         exist, 400 when there is no voice sample with that file name
+     */
+    ProjectResponse updateVoice(long projectId, String voice);
+
+    /**
      * Looks up one project.
      *
      * @throws org.springframework.web.server.ResponseStatusException 404 when the project does not exist

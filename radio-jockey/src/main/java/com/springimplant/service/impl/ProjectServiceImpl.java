@@ -16,16 +16,19 @@ import com.springimplant.dtos.ProjectResponse;
 import com.springimplant.dtos.ProjectSongRef;
 import com.springimplant.dtos.ProjectSongResponse;
 import com.springimplant.service.ProjectService;
+import com.springimplant.service.VoiceSampleService;
 
 @Service
 public class ProjectServiceImpl implements ProjectService {
 
-    private static final String COLUMNS = "id, name, description, opening, closing, created_at";
+    private static final String COLUMNS = "id, name, description, opening, closing, voice, created_at";
 
     private final JdbcClient jdbc;
+    private final VoiceSampleService voiceSampleService;
 
-    public ProjectServiceImpl(JdbcClient jdbc) {
+    public ProjectServiceImpl(JdbcClient jdbc, VoiceSampleService voiceSampleService) {
         this.jdbc = jdbc;
+        this.voiceSampleService = voiceSampleService;
     }
 
     @Override
@@ -48,6 +51,24 @@ public class ProjectServiceImpl implements ProjectService {
                 .param("id", projectId)
                 .param("opening", blankToNull(opening))
                 .param("closing", blankToNull(closing))
+                .query(ProjectServiceImpl::map)
+                .optional()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Project not found: " + projectId));
+    }
+
+    @Override
+    public ProjectResponse updateVoice(long projectId, String voice) {
+        String cleanVoice = blankToNull(voice);
+        if (cleanVoice != null) {
+            try {
+                voiceSampleService.load(cleanVoice);
+            } catch (ResponseStatusException e) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Voice sample not found: " + cleanVoice);
+            }
+        }
+        return jdbc.sql("UPDATE projects SET voice = :voice WHERE id = :id RETURNING " + COLUMNS)
+                .param("id", projectId)
+                .param("voice", cleanVoice)
                 .query(ProjectServiceImpl::map)
                 .optional()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Project not found: " + projectId));
@@ -134,6 +155,6 @@ public class ProjectServiceImpl implements ProjectService {
 
     private static ProjectResponse map(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
         return new ProjectResponse(rs.getLong("id"), rs.getString("name"), rs.getString("description"),
-                rs.getString("opening"), rs.getString("closing"), rs.getObject("created_at", OffsetDateTime.class));
+                rs.getString("opening"), rs.getString("closing"), rs.getString("voice"), rs.getObject("created_at", OffsetDateTime.class));
     }
 }

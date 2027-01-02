@@ -3,10 +3,12 @@ import { addProjectSongs, listProjectSongs, listSongs } from "../api.js";
 import { searchSongs } from "../songSearch.js";
 import ScriptPanel from "./ScriptPanel.jsx";
 import SegmentPanel from "./SegmentPanel.jsx";
+import VoicePanel from "./VoicePanel.jsx";
 
 const SUB_TABS = [
   { id: "songs", label: "Songs" },
   { id: "segments", label: "Segments" },
+  { id: "voice", label: "Voice" },
 ];
 
 export default function ProjectDetail({ project, onBack, onUpdated }) {
@@ -150,6 +152,10 @@ export default function ProjectDetail({ project, onBack, onUpdated }) {
             kind="CLOSING"
             onUpdated={onUpdated}
           />
+        </div>
+
+        <div hidden={subTab !== "voice"}>
+          <VoicePanel key={`voice-${project.id}`} project={project} onUpdated={onUpdated} />
         </div>
 
         <div hidden={subTab !== "songs"}>

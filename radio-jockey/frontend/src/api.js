@@ -70,6 +70,14 @@ export function updateProjectSpeeches(projectId, opening, closing) {
   });
 }
 
+export function updateProjectVoice(projectId, voice) {
+  return request(`/api/projects/${projectId}/voice`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ voice }),
+  });
+}
+
 export function listProjects() {
   return request("/api/projects");
 }
